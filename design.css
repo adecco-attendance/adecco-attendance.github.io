@@ -565,7 +565,7 @@ body.ntop #admin-view .subtabs .subtab.feat-job { display: none; }
   #login-form .a2hs-open:hover { background: #333d4b; }
 }
 /* ===== 홈 (2026-11-25 미리보기): 총괄·권역 매니저·슈퍼바이저 첫 화면 ===== */
-#home-view { max-width: 1180px; }
+#home-view { max-width: none; } /* 홈도 다른 메뉴와 같은 폭 (아래 '모니터 크기에 맞춤' 규칙) */
 .hhead { margin: 4px 2px 16px; }
 .hgreet { font-size: 22px; font-weight: 800; color: #191f28; margin: 0 0 4px; }
 .hscope { margin: 0; font-size: 13.5px; color: #6b7684; }
@@ -677,3 +677,11 @@ body.ntop #admin-view .subtabs .subtab.feat-job { display: none; }
   body.dlayout #admin-view .subtabs .subtab.feat-job, body.dlayout #admin-view .subtabs #manager-note { display: none; }
 }/* 제목 옆 인원 수 (퇴사자 관리) */
 .card-head h2 .hcnt { color: #3182f6; font-size: .8em; font-weight: 800; margin-left: 6px; }
+/* 본문 폭을 모니터 크기에 맞춤 (2026-11-30): 화면 너비의 92%를 쓰고, 아주 넓은 모니터(약 1800px 넘음)에서만 1680px로 멈춤.
+   (위쪽 메뉴 띠는 원래처럼 화면 전체 폭) */
+@media (min-width: 901px) {
+  .container { max-width: min(92vw, 1680px) !important; width: 100%; }
+  #home-view.container { max-width: min(92vw, 1680px) !important; }
+}/* 점포별 출근 현황의 '퇴근 미기록' 접기란은 2026-11-30 사용자 요청으로 숨김 (위 숫자 카드의 건수는 그대로, 누르는 동작은 없음) */
+#missout-box { display: none !important; }
+#kpi-miss-btn { cursor: default; pointer-events: none; }
