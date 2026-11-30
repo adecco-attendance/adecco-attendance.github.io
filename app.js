@@ -290,7 +290,7 @@
     await scopeP;
     // 관리 화면: 총괄·권역 매니저 또는 슈퍼바이저(담당 점포만)
     $('admin-tab').hidden = !(isMgr() || isManager());
-    $('home-tab').hidden = !(isMgr() || isManager()); // 홈: 근태 관리 권한이 있는 사람만
+    $('home-tab').hidden = false; // 홈: 모두 (매니저류는 관리 홈, 일반 사용자는 내 근무 홈 — 2026-11-30)
     document.querySelectorAll('.hq-only').forEach((el) => { el.hidden = !isMgr(); });     // '관리자 메뉴' 탭: 총괄·권역 매니저
     document.querySelectorAll('.hq-total').forEach((el) => { el.hidden = !isHQ(); });     // 총괄 매니저만 (점포 추가 등)
     $('manager-note').hidden = !(isManager() || isRegion());
@@ -298,9 +298,12 @@
       ? `${me.branch?.name || ''} 슈퍼바이저 · 담당 점포만 조회·처리할 수 있습니다 (본인 기록·초과근무는 매니저가 처리)`
       : isRegion() ? `권역 매니저 · 담당 점포 ${myScope.size}곳만 조회·처리할 수 있습니다 (본인 기록·초과근무는 총괄 매니저가 처리)` : '';
     await extraP;
-    // 총괄·권역 매니저는 출퇴근 등록 대상이 아님 → '출·퇴근 등록' 탭을 숨기고 근태 관리부터 보여 줌 (위치 확인도 안 함)
+    // 총괄·권역 매니저는 출퇴근 등록 대상이 아님 → '나의 근무'(출·퇴근 등록) 탭을 숨기고 근태 관리부터 보여 줌 (위치 확인도 안 함)
     const worker = !isMgr();
     document.querySelector('.tab[data-view="employee"]').hidden = !worker;
+    // 일반 사용자: 출퇴근(시계·출근/퇴근 버튼) 카드를 홈 '오늘 출퇴근' 칸으로 옮김 (슈퍼바이저는 나의 근무 화면에 그대로)
+    const cc = document.querySelector('.clock-card');
+    if (worker && !isManager()) $('s-clock-slot').append(cc); else $('employee-view').prepend(cc);
     switchTab(!$('home-tab').hidden ? 'home' : worker ? 'employee' : 'admin');
     showView('app');
     checkSession();
@@ -922,6 +925,8 @@
     $('ot-start').value = we || '18:00';
     const [h, m] = ($('ot-start').value).split(':').map(Number);
     $('ot-end').value = `${String((h + 2) % 24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    // 홈 '내 초과근무' 칸의 신청 양식도 같은 기본값
+    $('s-ot-date').value = $('ot-date').value; $('s-ot-start').value = $('ot-start').value; $('s-ot-end').value = $('ot-end').value;
     // 초과근무 신청 안내 문구는 표시하지 않음 (정규시간과 겹치면 신청할 때 안내)
     $('ot-help').textContent = '';
     $('ot-help').hidden = true;
@@ -932,30 +937,37 @@
     el.textContent = text; el.className = `msg ${kind || ''}`; el.hidden = !text;
   }
 
-  $('ot-form').addEventListener('submit', async (e) => {
+  // 초과근무 신청 (나의 근무 화면 양식과 일반 사용자 홈 양식이 같이 씀). p = 'ot' 또는 's-ot' (입력칸 id 앞부분)
+  async function submitOt(e, p, show) {
     e.preventDefault();
-    const date = $('ot-date').value;
-    const start = new Date(`${date}T${$('ot-start').value}:00+09:00`);
-    let end = new Date(`${date}T${$('ot-end').value}:00+09:00`);
+    const date = $(`${p}-date`).value;
+    const start = new Date(`${date}T${$(`${p}-start`).value}:00+09:00`);
+    let end = new Date(`${date}T${$(`${p}-end`).value}:00+09:00`);
     if (end <= start) end = new Date(end.getTime() + 24 * 3600 * 1000); // 자정 넘김
     const db = myBranchOn(date); // 그날 근무 점포 (지원 근무 반영)
     const hrs = hoursFor(db?.id ?? null, date, db);
     const we = hrs.end;
     const ws = hrs.start;
     if (we && ws && start < kstAt(date, we) && end > kstAt(date, ws)) {
-      return showOtMsg(`${hrs.special ? '이 날은 단축근무일 근무시간' : '정규 근무시간'}(${tmLabel(ws)} ~ ${tmLabel(we)})과 겹칩니다. 정규 근무시간 밖에서만 신청할 수 있습니다.`, 'err');
+      return show(`${hrs.special ? '이 날은 단축근무일 근무시간' : '정규 근무시간'}(${tmLabel(ws)} ~ ${tmLabel(we)})과 겹칩니다. 정규 근무시간 밖에서만 신청할 수 있습니다.`, 'err');
     }
     const btn = e.submitter; btn.disabled = true;
     const { error } = await sb.rpc('request_overtime', {
-      p_start: start.toISOString(), p_end: end.toISOString(), p_reason: $('ot-reason').value.trim(),
+      p_start: start.toISOString(), p_end: end.toISOString(), p_reason: $(`${p}-reason`).value.trim(),
     });
     btn.disabled = false;
-    if (error) return showOtMsg(errMsg(error), 'err');
-    showOtMsg(`초과근무를 신청했습니다 (${date} ${hm(start)}~${hm(end)}, ${fmtDur(end - start)}). 매니저·슈퍼바이저의 승인을 기다려 주세요.`, 'ok');
-    $('ot-reason').value = '';
+    if (error) return show(errMsg(error), 'err');
+    show(`초과근무를 신청했습니다 (${date} ${hm(start)}~${hm(end)}, ${fmtDur(end - start)}). 매니저·슈퍼바이저의 승인을 기다려 주세요.`, 'ok');
+    $(`${p}-reason`).value = '';
     $('ot-month').value = date.slice(0, 7);
     loadMyOvertime();
-  });
+    if (p === 's-ot') loadHome(); // 홈의 최근 신청 목록도 새로
+  }
+  $('ot-form').addEventListener('submit', (e) => submitOt(e, 'ot', showOtMsg));
+  $('s-ot-form').addEventListener('submit', (e) => submitOt(e, 's-ot', (text, kind) => {
+    const el = $('s-ot-msg');
+    el.textContent = text; el.className = `msg ${kind || ''}`; el.hidden = !text;
+  }));
 
   let myOtRows = [];
   async function loadMyOvertime() {
@@ -1486,6 +1498,10 @@
     if (!me) return;
     const seq = ++homeSeq;
     $('h-greet').textContent = `${me.name}님, 반가워요!`;
+    const staffHome = !isMgr() && !isManager(); // 일반 사용자
+    $('hgrid').hidden = staffHome;
+    $('sgrid').hidden = !staffHome;
+    if (staffHome) return loadStaffHome(seq);
     const today = ymd(new Date());
     const from7 = ymd(new Date(Date.now() - 7 * 864e5));
     // 홈 숫자 조회와 점포·직원 목록을 한꺼번에 보냄 (개인별·일자별 한 달 치 기록은 그 메뉴를 열 때 받음)
@@ -1558,9 +1574,58 @@
     noticesP = null;
     np.then(renderHomeNotices);
   }
+  // ---- 일반 사용자 홈: 오늘 출퇴근 · 이번 주 내 근무 · 내 초과근무 · 공지 ----
+  async function loadStaffHome(seq) {
+    const today = ymd(new Date());
+    const b = myBranchOn(today);
+    $('h-scope').textContent = b?.name ? (b.support ? `${b.name} 지원 근무` : b.name) : '';
+    const base = new Date(`${today}T12:00:00+09:00`);
+    const dow = (base.getUTCDay() + 6) % 7; // 월=0
+    const days = [...Array(7)].map((_, i) => shiftDate(today, i - dow));
+    const [att, ot] = await Promise.all([
+      sb.from('attendance').select('*, branch:branches!attendance_branch_id_fkey(name, work_start, work_end)').eq('user_id', me.id)
+        .gte('work_date', shiftDate(days[0], -1)).lte('work_date', days[6]).order('clock_in'),
+      sb.from('overtime_requests').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(50),
+    ]);
+    if (seq !== homeSeq) return;
+    const recs = att.data || [];
+    // 오늘 출퇴근 칸은 출퇴근 카드 자체를 옮겨 와서 씀 (enterApp). 홈에 다시 올 때만 상태 새로 (접속 때는 enterApp이 부름)
+    if (homeOnce) refreshToday();
+    homeOnce = true;
+    // 이번 주 내 근무 (월~일)
+    const WD = ['월', '화', '수', '목', '금', '토', '일'];
+    const shortTm = (x) => { const s = tmLabel(x); return s.endsWith(':00') ? String(Number(s.slice(0, 2))) : s; };
+    let n = 0; let reg = 0;
+    $('s-week').innerHTML = days.map((d, i) => {
+      const db = myBranchOn(d);
+      const h = hoursFor(db?.id ?? null, d, db);
+      const mine = recs.filter((r) => r.work_date === d);
+      if (mine.length) n += 1;
+      mine.forEach((r) => { reg += regularMs(r); });
+      const items = [
+        ...mine.map((r) => `<span class="hchip work"><b>${hm(r.clock_in)}~${r.clock_out ? hm(r.clock_out) : ''}</b></span>`),
+        ...(h.special ? [`<span class="hchip short" title="${esc(h.note || '')}"><b>단축</b><span>${shortTm(h.start)}~${shortTm(h.end)}시</span></span>`] : []),
+        ...(db?.support ? [`<span class="hchip sup"><b>지원</b><span>${esc(db.name)}</span></span>`] : []),
+      ];
+      return `<div class="hday${d === today ? ' today' : ''}${items.length ? '' : ' empty'}${i > 4 ? ' wkend' : ''}"><div class="hd-h"><span>${WD[i]}</span><b>${Number(d.slice(8))}</b></div><div class="hd-b">${items.join('')}</div></div>`;
+    }).join('');
+    $('s-wsum').textContent = n ? `이번 주 ${n}일 · 정규 ${fmtDur(reg)}` : '';
+    // 내 초과근무: 최근 신청 3건 + 대기 건수
+    const reqs = (ot.data || []).filter((q) => q.status !== 'cancelled');
+    const pend = reqs.filter((q) => q.status === 'pending').length;
+    $('s-ot-n').textContent = pend ? `대기 ${pend}건` : '';
+    $('s-ot-list').innerHTML = reqs.slice(0, 3).map((q) => `<div class="hot">
+        <div class="hot-i"><b>${dateLabel(q.work_date)} ${otTimeLabel(q)}</b><span>${esc(q.reason || '')}${q.status === 'rejected' && q.review_note ? ` · 반려 사유: ${esc(q.review_note)}` : ''}</span></div>
+        <div class="hot-b">${otStatusTag(q.status)}</div>
+      </div>`).join('') || '<p class="hempty">신청 내역이 없습니다.</p>';
+    renderHomeNotices();
+    const np = noticesP || loadNotices();
+    noticesP = null;
+    np.then(renderHomeNotices);
+  }
   function renderHomeNotices() {
     const total = staff.filter((s) => !s.deleted_at && isWorker(s)).length;
-    $('h-notice-list').innerHTML = notices.slice(0, 3).map((x) => {
+    $('s-notice-list').innerHTML = $('h-notice-list').innerHTML = notices.slice(0, 3).map((x) => {
       const r = noticeReaders.get(x.id) || 0;
       const pct = total ? Math.min(100, Math.round((r / total) * 100)) : 0;
       return `<div class="hnote">
@@ -1585,12 +1650,19 @@
       loadHome(); loadOtBadge();
       return;
     }
+    if (e.target.closest('form, .msg')) return; // 홈 안의 신청 양식을 누를 때는 화면 이동 안 함
     const card = e.target.closest('.hcard[data-go]');
     if (!card || !card.dataset.go) return;
     const [v, s] = card.dataset.go.split(':');
     const t = document.querySelector(`.topbar .tab[data-view="${v}"]`);
     if (!t || t.hidden) return;
     t.click();
+    if (s && v === 'employee') { // 일반 사용자 홈 → 나의 근무 화면의 초과근무 신청 / 내 근무 기록 칸으로
+      const el = (s === 'ot' ? $('ot-form') : $('my-records')).closest('.card');
+      window.scrollTo(0, 0);
+      setTimeout(() => el.scrollIntoView({ block: 'start' }), 30);
+      return;
+    }
     if (s) document.querySelector(`#admin-view .subtabs[data-for="${v}"] [data-sub="${s}"]`)?.click();
     window.scrollTo(0, 0);
   });

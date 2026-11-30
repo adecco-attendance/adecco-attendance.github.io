@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="style.css">
   <!-- 화면 디자인 (2026-11-23, 시안 D): 글꼴 Pretendard + 사이드바 레이아웃. 되돌리려면 아래 두 줄과 design.js 줄을 지우면 됨 -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="design.css?v=20261130f">
+  <link rel="stylesheet" href="design.css?v=20261130m">
 </head>
 <body>
   <div id="config-warning" class="banner" hidden>
@@ -62,7 +62,7 @@
       <strong class="brand"><span class="company-name"></span></strong>
       <nav class="tabs">
         <button class="tab" data-view="home" id="home-tab" hidden>홈</button>
-        <button class="tab active" data-view="employee">출·퇴근 등록</button>
+        <button class="tab active" data-view="employee">나의 근무</button>
         <button class="tab" data-view="notice" id="notice-tab">공지사항<span id="notice-badge" class="ot-badge" hidden></span></button>
         <button class="tab" data-view="admin" id="admin-tab" hidden>근태 관리</button>
         <button class="tab hq-only" data-view="hq" id="hq-tab" hidden>관리자 메뉴</button>
@@ -103,6 +103,34 @@
         <div class="hcard h-notice" data-go="notice">
           <h3><span class="hic hic-notice"></span>공지사항<span class="hgo">›</span></h3>
           <div id="h-notice-list" class="hlist"></div>
+        </div>
+      </div>
+      <!-- 일반 사용자 홈: 오늘 출퇴근 · 이번주 나의 근무 · 내 초과근무 · 공지 (칸을 누르면 나의 근무 화면의 해당 위치로) -->
+      <div class="hgrid sgrid" id="sgrid" hidden>
+        <div class="hcard s-today">
+          <h3><span class="hic hic-att"></span>오늘 출퇴근</h3>
+          <div id="s-clock-slot"></div><!-- 일반 사용자: 나의 근무 화면의 출퇴근 카드(.clock-card)를 접속할 때 이 자리로 옮김 -->
+        </div>
+        <div class="hcard s-week" data-go="employee:records">
+          <h3><span class="hic hic-week"></span>이번주 나의 근무<span class="hgo">›</span></h3>
+          <div id="s-week" class="hweek"></div>
+          <p class="hlegend"><i class="hchip work"></i>출퇴근 <i class="hchip short"></i>단축근무일 <i class="hchip sup"></i>지원 근무<span id="s-wsum" class="hwsum"></span></p>
+        </div>
+        <div class="hcard s-ot" data-go="employee:ot">
+          <h3><span class="hic hic-ot"></span>내 초과근무<b id="s-ot-n" class="hcount"></b><span class="hgo">›</span></h3>
+          <form id="s-ot-form" class="sotf">
+            <label>날짜 <input type="date" id="s-ot-date" required></label>
+            <label>시작 <input type="time" id="s-ot-start" required></label>
+            <label>종료 <input type="time" id="s-ot-end" required></label>
+            <label class="sotf-r">사유 <input type="text" id="s-ot-reason" maxlength="300" required placeholder="예) 월말 정산 마감"></label>
+            <button type="submit" class="hbtn ok">신청</button>
+          </form>
+          <p id="s-ot-msg" class="msg" hidden></p>
+          <div id="s-ot-list" class="hlist"></div>
+        </div>
+        <div class="hcard s-notice" data-go="notice">
+          <h3><span class="hic hic-notice"></span>공지사항<span class="hgo">›</span></h3>
+          <div id="s-notice-list" class="hlist"></div>
         </div>
       </div>
     </section>
@@ -643,7 +671,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js"></script>
-  <script src="app.js?v=20261130f"></script>
-  <script src="design.js?v=20261130f"></script>
+  <script src="app.js?v=20261130m"></script>
+  <script src="design.js?v=20261130m"></script>
 </body>
 </html>

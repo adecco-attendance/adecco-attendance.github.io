@@ -921,3 +921,89 @@ html.tY .clock-card .sclock #clock-out-btn { background: #fff !important; color:
 html.tY .clock-card .sclock #clock-out-btn:disabled, html.tY .clock-card .sclock #clock-in-btn:disabled { opacity: .45; }
 html.tY .clock-card .sclock .badge { background: #fff !important; color: #111 !important; }
 html.tY .kpi-row.auto .kpi b { font-size: clamp(18px, 1.7vw, 26px) !important; }
+
+/* ===== 카카오 감성 로그인 화면 (2026-11-30): 하늘색 바탕 + 동글동글 공 + 흰 둥근 카드, 검정 알약 버튼 ===== */
+html.tY #login-view { background: #00c8ff !important; position: relative; overflow: hidden; }
+html.tY #login-view::before, html.tY #login-view::after { content: ''; position: absolute; border-radius: 50%; box-shadow: 0 18px 36px rgba(0,0,0,.15); pointer-events: none; }
+html.tY #login-view::before { width: 260px; height: 260px; right: 8%; top: 12%; background: radial-gradient(circle at 35% 30%, #fff7a8, #ffd600 55%, #f0a800); }
+html.tY #login-view::after { width: 200px; height: 200px; left: 7%; bottom: 8%; background: radial-gradient(circle at 35% 30%, #c9b6ff, #7b5cff 60%, #5a3be0); }
+html.tY .dlogin-brand { position: relative; z-index: 1; }
+html.tY .dlogin-brand > b { color: #111 !important; font-weight: 900 !important; font-size: 18px !important; }
+html.tY .dlogin-logo { border: 0 !important; border-radius: 12px !important; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+html.tY .dlogin-ask { color: rgba(0,0,0,.7) !important; font-weight: 600; }
+html.tY .dlogin-ask b { color: #111 !important; }
+html.tY #login-form.login-card { position: relative; z-index: 1; background: #fff !important; border-radius: 32px !important; padding: 44px 40px 40px !important; box-shadow: 0 20px 50px rgba(0,0,0,.14) !important; margin-top: 8vh !important; }
+html.tY .dlogin-title h2 { font-size: 40px !important; font-weight: 900 !important; letter-spacing: -0.05em !important; color: #111 !important; }
+html.tY #login-form label { font-weight: 800 !important; color: #111 !important; }
+html.tY #login-form input { height: 52px !important; border: 0 !important; background: #f3f3f3 !important; border-radius: 16px !important; padding: 0 16px !important; font-size: 16px !important; }
+html.tY #login-form input:focus { background: #fff !important; box-shadow: 0 0 0 2px #111 !important; }
+html.tY #login-form .btn.primary { height: 56px !important; border-radius: 999px !important; background: #111 !important; border-color: #111 !important; font-size: 17px !important; font-weight: 800 !important; }
+html.tY #login-form .btn.primary:hover:not(:disabled) { background: #000 !important; }
+html.tY #login-form .a2hs-open { border-radius: 999px !important; background: #ffe14d !important; border: 0 !important; color: #111 !important; font-weight: 800 !important; }
+html.tY #login-form .a2hs-open::before { background: #fff !important; }
+@media (max-width: 760px) {
+  html.tY #login-view::before { width: 150px; height: 150px; right: -40px; top: 2%; }
+  html.tY #login-view::after { width: 120px; height: 120px; left: -40px; bottom: 3%; }
+  html.tY #login-form.login-card { width: calc(100% - 32px) !important; padding: 32px 22px 28px !important; border-radius: 28px !important; margin-top: 12vh !important; }
+  html.tY .dlogin-mci { border: 0 !important; border-radius: 22px !important; }
+  html.tY .dlogin-title h2 { font-size: 32px !important; }
+  html.tY .dlogin-title h2::after { color: #777 !important; font-weight: 700 !important; }
+  html.tY #login-form .login-help { color: #888 !important; }
+}
+/* ===== 일반 사용자 홈 (2026-11-30): 오늘 출퇴근 · 이번 주 내 근무 · 내 초과근무 · 공지 ===== */
+.sgrid .s-today { grid-column: span 5; } .sgrid .s-week { grid-column: span 7; }
+.sgrid .s-ot { grid-column: span 7; } .sgrid .s-notice { grid-column: span 5; }
+.ssum { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; }
+.ssum #s-line { font-size: 15px; font-weight: 700; color: #333d4b; }
+.hme.s3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hme.s3 b { font-size: 22px; }
+.hchip.work { background: #e8f3ff; color: #1b64da; }
+.hlegend .hchip.work { background: #74b4ff; }
+.hwsum { margin-left: auto; font-weight: 700; color: #4e5968; }
+.sgrid .hot .st { white-space: nowrap; }
+#employee-view > .card { scroll-margin-top: 76px; }
+html.tY .hchip.work { background: #00c8ff !important; color: #111 !important; }
+html.tY .hlegend .hchip.work { background: #00c8ff !important; }
+html.tY .ssum .spill { background: #111 !important; color: #fff !important; } html.tY .ssum .spill i { background: #ffe14d !important; }
+html.tY .sgrid .hme > div:first-child { background: #ffe14d !important; }
+html.tY .sgrid .hme > div:nth-child(2) { background: #d4f3ff !important; }
+html.tY .sgrid .hme > div:nth-child(3) { background: #ebe4ff !important; }
+html.tY .sgrid .hme b { font-weight: 900 !important; font-size: 26px !important; }
+html.tY .hme-st.on { background: #111 !important; color: #fff !important; }
+@media (max-width: 900px) { .sgrid > .hcard { grid-column: auto !important; } }
+@media (max-width: 600px) { .hme.s3 b, html.tY .sgrid .hme b { font-size: 19px !important; } .hwsum { width: 100%; margin: 4px 0 0; } }
+.sgrid .hlegend { flex-wrap: wrap; white-space: nowrap; } .hwsum:empty { display: none; }
+/* 홈 '내 초과근무' 칸 안의 신청 양식 (2026-11-30) */
+.sotf { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px 10px; background: #f6f7f9; border-radius: 16px; padding: 14px; margin: 0 0 12px; cursor: default; }
+.sotf label { display: grid; gap: 4px; font-size: 12.5px; font-weight: 700; color: #6b7684; min-width: 0; }
+.sotf input { width: 100%; box-sizing: border-box; min-width: 0; height: 40px; border: 1px solid #e5e8eb; border-radius: 10px; padding: 0 10px; font: inherit; font-size: 14px; background: #fff; }
+.sotf .sotf-r { grid-column: 1 / 3; }
+.sotf .hbtn { grid-column: 3; align-self: end; height: 40px; }
+#s-ot-msg { margin: -4px 0 12px; }
+html.tY .sotf { background: #ebe4ff !important; border-radius: 20px !important; }
+html.tY .sotf label { color: #333 !important; }
+html.tY .sotf input { border: 0 !important; border-radius: 12px !important; }
+html.tY .sotf .hbtn { border-radius: 999px !important; background: #111 !important; color: #fff !important; border: 0 !important; }
+@media (max-width: 600px) { .sotf { grid-template-columns: 1fr 1fr; } .sotf label:first-child, .sotf .sotf-r, .sotf .hbtn { grid-column: 1 / -1; } }/* 일반 사용자 홈 '오늘 출퇴근' 칸 안의 출퇴근 카드 (2026-11-30): 인사말은 위 배너와 겹치므로 숨김 */
+#s-clock-slot .clock-card { box-shadow: none !important; border: 0 !important; padding: 0 !important; margin: 0 !important; background: transparent !important; cursor: default; }
+#s-clock-slot .clock-card .dgreet { display: none !important; }
+#s-clock-slot .clock-card .sclock .now-time { font-size: 40px !important; }
+.sgrid .s-today { cursor: default; }
+.sgrid .s-today:hover { transform: none !important; }/* 일반 사용자 홈 '이번 주 내 근무' 달력 크게 (2026-11-30): 옆 '오늘 출퇴근' 칸 높이만큼 늘림 */
+.sgrid .s-week { display: flex; flex-direction: column; }
+.sgrid .s-week .hweek { flex: 1; gap: 8px; padding: 18px 12px; }
+.sgrid .s-week .hday { gap: 10px; }
+.sgrid .s-week .hd-h { gap: 4px; }
+.sgrid .s-week .hd-h span { font-size: 14px; font-weight: 600; }
+.sgrid .s-week .hd-h b { font-size: 20px; width: 40px; height: 40px; }
+.sgrid .s-week .hd-b { flex: 1; min-height: 180px; gap: 6px; }
+.sgrid .s-week .hchip { font-size: 13px; padding: 8px 8px; border-radius: 12px !important; line-height: 1.35; }
+.sgrid .s-week .hlegend { font-size: 13px; margin-top: 14px; }
+@media (max-width: 600px) {
+  .sgrid .s-week .hweek { padding: 8px 14px; gap: 0; }
+  .sgrid .s-week .hday { padding: 12px 0; }
+  .sgrid .s-week .hd-h { width: 64px; }
+  .sgrid .s-week .hd-h b { font-size: 18px; width: 34px; height: 34px; }
+  .sgrid .s-week .hd-b { min-height: 0; }
+  .sgrid .s-week .hchip { padding: 6px 10px; }
+}.sgrid .s-week .hchip b, .sgrid .s-week .hchip > span { white-space: normal; overflow: visible; text-overflow: clip; word-break: keep-all; overflow-wrap: anywhere; }
