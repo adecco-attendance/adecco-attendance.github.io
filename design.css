@@ -1007,3 +1007,14 @@ html.tY .sotf .hbtn { border-radius: 999px !important; background: #111 !importa
   .sgrid .s-week .hd-b { min-height: 0; }
   .sgrid .s-week .hchip { padding: 6px 10px; }
 }.sgrid .s-week .hchip b, .sgrid .s-week .hchip > span { white-space: normal; overflow: visible; text-overflow: clip; word-break: keep-all; overflow-wrap: anywhere; }
+/* ===== 근태 관리·관리자 메뉴 정리 (2026-11-30): 조회 칸이 회색 판 밖으로 삐져나가지 않게 + 글꼴·크기 통일 ===== */
+html.tK input, html.tK select, html.tK textarea, html.tK button { font-family: inherit; }
+html.tK body.dlayout #app-view .filters { padding: 14px 16px !important; gap: 10px 12px !important; box-sizing: border-box; align-items: flex-end; flex-wrap: wrap; max-width: 100%; }
+html.tK body.dlayout #app-view .filters > label { font-size: 13px !important; font-weight: 600 !important; color: #555 !important; gap: 6px !important; min-width: 0; margin: 0; }
+html.tK body.dlayout #app-view .filters > label.grow { flex: 1 1 200px; }
+html.tK body.dlayout #app-view .filters input, html.tK body.dlayout #app-view .filters select { height: 40px; box-sizing: border-box; max-width: 100%; font-size: 14px !important; font-weight: 500; }
+html.tK body.dlayout #app-view .filters .btn { height: 40px; }
+html.tK body.dlayout #app-view .card-head h2 { font-size: 26px !important; font-weight: 800 !important; letter-spacing: -0.03em !important; }
+html.tK .card-head h2 .hcnt { font-size: 14px !important; font-weight: 700 !important; padding: 3px 11px !important; vertical-align: 3px; letter-spacing: 0; }
+html.tK body.dlayout #app-view .card { box-sizing: border-box; max-width: 100%; }
+html.tK body.dlayout #app-view .table-wrap { max-width: 100%; overflow-x: auto; }html.tK body.dlayout #app-view .card > h2 { font-size: 26px !important; font-weight: 800 !important; letter-spacing: -0.03em !important; color: #111 !important; margin: 0 0 16px; }
