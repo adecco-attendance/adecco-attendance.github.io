@@ -2739,14 +2739,9 @@
     const list = staff.filter((s) => s.deleted_at && matchBranch(s.branch_id, fb) && (!q || s.name.includes(q)))
       .sort((a, b) => b.deleted_at.localeCompare(a.deleted_at) || a.name.localeCompare(b.name, 'ko'));
     const known = retiredInfo.size > 0 || !staff.some((s) => s.deleted_at);
-    kpiFill('retired-list', [['퇴사자', `${list.length}명`, 'main'], ['보관 기간 경과', `${list.filter((s) => { const i = retiredInfo.get(s.id); const u = i && keepUntil(i); return u && keepOver(u); }).length}명`, 'warn']]);
+    kpiFill('retired-list', [['퇴사자', `${list.length}명`, 'main']]); // 보관 기간 경과 카드·보존 기한 칸은 2026-11-30 사용자 요청으로 뺌
     $('retired-list').innerHTML = list.map((s) => {
       const info = retiredInfo.get(s.id);
-      const until = keepUntil(info);
-      const keep = !info ? '-'
-        : !until ? '<span class="muted">기록 없음</span>'
-        : keepOver(until) ? `<span class="keep-over">경과</span> <span class="edited">(${until})</span>`
-        : `<span class="keep-due">${until}까지</span>`;
       const period = !info ? '-' : info.first_date ? `${info.first_date} ~ ${info.last_date}` : '-';
       return `
       <tr data-id="${s.id}">
@@ -2757,13 +2752,12 @@
         <td class="num">${period}</td>
         <td class="num">${info ? `${Number(info.att_count).toLocaleString()}건` : '-'}</td>
         <td class="num">${info ? `${Number(info.ot_count).toLocaleString()}건` : '-'}</td>
-        <td>${keep}</td>
         <td class="actions">
           <button class="btn small" data-rview ${info && !info.first_date ? 'disabled title="출퇴근 기록이 없습니다"' : ''}>기록 보기</button>
           ${isHQ() ? `<button class="btn small danger-outline" data-rpurge ${known ? '' : 'disabled'}>영구 삭제</button>` : ''}
         </td>
       </tr>`;
-    }).join('') || `<tr><td colspan="9" class="empty">${staff.some((s) => s.deleted_at) ? '조건에 맞는 퇴사자가 없습니다.' : '퇴사 처리된 직원이 없습니다.'}</td></tr>`;
+    }).join('') || `<tr><td colspan="8" class="empty">${staff.some((s) => s.deleted_at) ? '조건에 맞는 퇴사자가 없습니다.' : '퇴사 처리된 직원이 없습니다.'}</td></tr>`;
   }
   $('r-branch').addEventListener('change', renderRetired);
   $('r-search').addEventListener('input', renderRetired);
