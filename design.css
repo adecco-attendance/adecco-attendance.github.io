@@ -685,3 +685,239 @@ body.ntop #admin-view .subtabs .subtab.feat-job { display: none; }
 }/* 점포별 출근 현황의 '퇴근 미기록' 접기란은 2026-11-30 사용자 요청으로 숨김 (위 숫자 카드의 건수는 그대로, 누르는 동작은 없음) */
 #missout-box { display: none !important; }
 #kpi-miss-btn { cursor: default; pointer-events: none; }
+
+/* ===== 카카오 감성 디자인 (2026-11-30 적용): 카카오 채용 사이트의 젊은 느낌. index.html의 <html class="tK tY">에서 켜짐 (class를 지우면 이전 샤플형으로 돌아감) ===== */
+
+/* ---------- 시안별 색·모양 값 ---------- */
+html.tK {
+  --t-acc: #111; --t-pri: #111; --t-pri-h: #000; --t-info: #111; --t-tint: #eeeeee;
+  --t-bg: #f6f6f6; --t-sub: #f5f5f5; --t-line: #ececec; --t-th: #fafafa; --t-txt: #111; --t-muted: #777;
+  --t-r: 12px; --t-r2: 18px; --t-clock: #1c1c1e;
+}
+
+/* ---------- 공통: 그림자·그라데이션·색동그라미 걷어 내기 ---------- */
+html.tK body.dlayout, html.tK body.dlayout #app-view { background: var(--t-bg) !important; }
+
+/* 카드: 그림자 대신 얇은 선, 덜 둥글게 */
+html.tK body.dlayout #app-view .card,
+html.tK .hcard, html.tK .ssched, html.tK .scard, html.tK .bsec, html.tK .pcard, html.tK .bitem {
+  box-shadow: none !important; border: 1px solid var(--t-line) !important; border-radius: var(--t-r2) !important;
+}
+html.tK .hcard:hover { box-shadow: none !important; border-color: #c9ccd1 !important; }
+html.tK .h-att-grid > div, html.tK .hme > div, html.tK .hot, html.tK .hnote, html.tK .hempty,
+html.tK .hweek, html.tK .kcol, html.tK .bdetail, html.tK body.dlayout #app-view .filters,
+html.tK .clock-card .status-row > div, html.tK .hme-st {
+  background: var(--t-sub) !important; border-radius: var(--t-r) !important;
+}
+
+/* 숫자 카드: 파란 그라데이션 없이 같은 모양 */
+html.tK .kpi, html.tK .kpi.main, html.tK .kpi.warn {
+  background: #fff !important; border: 1px solid var(--t-line) !important; border-radius: var(--t-r) !important; box-shadow: none !important;
+}
+html.tK .kpi span, html.tK .kpi.main span { color: var(--t-muted) !important; font-weight: 600 !important; }
+html.tK .kpi b, html.tK .kpi.main b { color: var(--t-txt) !important; }
+html.tK .kpi.warn b { color: #c76a00 !important; }
+
+/* 이름 앞 색동그라미 빼기, 홈 얼굴 동그라미는 무채색 */
+html.tK .av, html.tK .pav { display: none !important; }
+html.tK .havs span { background: #e4e6ea !important; color: #4b515b !important; border-color: var(--t-sub) !important; }
+
+/* 출퇴근 시계 카드: 그라데이션·그림자 없이 단색 */
+html.tK .clock-card .sclock { background: var(--t-clock) !important; box-shadow: none !important; border-radius: var(--t-r2) !important; }
+html.tK .clock-card .sclock #clock-in-btn { color: var(--t-clock) !important; }
+html.tK .clock-card .sclock .status-row > div { background: rgba(255,255,255,.1) !important; }
+
+/* 버튼·입력칸 */
+html.tK body.dlayout #app-view .btn, html.tK .hbtn, html.tK body.dlayout #app-view input, html.tK body.dlayout #app-view select { border-radius: var(--t-r) !important; }
+html.tK body.dlayout #app-view .btn.primary { background: var(--t-pri) !important; border-color: var(--t-pri) !important; }
+html.tK body.dlayout #app-view .btn.primary:hover:not(:disabled) { background: var(--t-pri-h) !important; }
+html.tK body.dlayout #app-view #summary-csv-btn, html.tK body.dlayout #app-view #csv-btn, html.tK body.dlayout #app-view #ot-csv-btn, html.tK body.dlayout #app-view #today-refresh {
+  background: #fff !important; color: var(--t-txt) !important; border: 1px solid var(--t-line) !important;
+}
+html.tK #ot-list .btn.primary, html.tK td .btn.primary { background: #fff !important; color: var(--t-pri) !important; border: 1px solid var(--t-pri) !important; }
+html.tK .hbtn.ok { background: #fff !important; color: var(--t-pri) !important; border: 1px solid var(--t-pri) !important; }
+html.tK .hbtn.no { background: #fff !important; color: #c92a2a !important; border: 1px solid #e3b4b4 !important; }
+html.tK body.dlayout #app-view input:focus, html.tK body.dlayout #app-view select:focus { border-color: var(--t-pri) !important; box-shadow: none !important; }
+
+/* 표 */
+html.tK body.dlayout #app-view th { background: var(--t-th) !important; color: var(--t-muted) !important; border-bottom: 1px solid var(--t-line) !important; }
+html.tK body.dlayout #app-view tr.day-head td { background: var(--t-sub) !important; border-top: 1px solid var(--t-line) !important; }
+html.tK tr.day-head .day-caret { color: var(--t-muted) !important; }
+
+/* 파란 글씨들 → 시안 색 */
+html.tK .hcount, html.tK .hbig em, html.tK .hwork b, html.tK .scard-r b.c-work, html.tK .kpi .c-work,
+html.tK .hmore, html.tK .card-head h2 .hcnt, html.tK .bmeta i.g-on { color: var(--t-info) !important; }
+html.tK .hday.today .hd-h b { background: var(--t-acc) !important; border-radius: var(--t-r) !important; }
+html.tK .spill { background: var(--t-tint) !important; color: var(--t-info) !important; border-radius: var(--t-r) !important; }
+html.tK .spill i { background: var(--t-info) !important; }
+html.tK .hchip, html.tK .st, html.tK .tag-open, html.tK .tag-support, html.tK .status-on, html.tK .status-off, html.tK .kpill { border-radius: var(--t-r) !important; }
+html.tK .bitem.on { border-color: var(--t-acc) !important; background: #fff !important; box-shadow: inset 3px 0 0 var(--t-acc) !important; }
+html.tK .kpill.k-work { background: var(--t-tint) !important; color: var(--t-info) !important; }
+
+/* 위쪽 큰 메뉴 밑줄 */
+html.tK #ntop button.on::after { background: var(--t-acc) !important; height: 2px !important; border-radius: 0 !important; }
+
+/* 작은 탭: 알약 → 밑줄 탭 (PC·휴대폰 공통) */
+html.tK body.dlayout #admin-view .subtabs:not([hidden]) {
+  gap: 24px !important; border-bottom: 1px solid var(--t-line) !important; margin: 0 0 18px !important; padding: 0 !important; flex-wrap: nowrap !important;
+}
+html.tK body.dlayout #admin-view .subtabs .subtab {
+  background: transparent !important; box-shadow: none !important; border: 0 !important; border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important; padding: 10px 1px 11px !important; margin: 0 0 -1px !important; color: var(--t-muted) !important; font-weight: 600 !important;
+}
+html.tK body.dlayout #admin-view .subtabs .subtab:hover { color: var(--t-txt) !important; background: transparent !important; }
+html.tK body.dlayout #admin-view .subtabs .subtab.active { color: var(--t-txt) !important; font-weight: 800 !important; border-bottom-color: var(--t-acc) !important; }
+html.tK body.dlayout #admin-view .subtabs .subtab.active .ot-badge { background: #f04452 !important; color: #fff !important; }
+@media (max-width: 900px) {
+  html.tK body.dlayout #admin-view .subtabs:not([hidden]) { gap: 20px !important; margin: -12px -12px 14px !important; padding: 0 14px !important; background: #fff !important; }
+}
+
+/* 휴대폰 서랍·아래 탭바 */
+html.tK #dnav .dtop svg:not(.dchev) { background: transparent !important; padding: 5px !important; color: var(--t-muted) !important; }
+html.tK #dnav .dgroup.on > .dtop svg:not(.dchev) { background: transparent !important; color: var(--t-acc) !important; }
+html.tK #dnav button { border-radius: var(--t-r) !important; }
+html.tK #dnav .dsub.on, html.tK #dnav .dgroup:not(:has(.dsubs)).on > .dtop, html.tK #dnav .dgroup.folded.on > .dtop {
+  background: var(--t-tint) !important; color: var(--t-txt) !important; box-shadow: inset 3px 0 0 var(--t-acc);
+}
+html.tK #dbottom button.on { color: var(--t-acc) !important; }
+html.tK #dbottom button.on::after { background: var(--t-acc) !important; }
+
+/* ---------- K: 카카오 채용 사이트 느낌 (흰 바탕·검정 굵은 글씨·회색 알약·둥근 흰 카드, 색은 거의 안 씀) ---------- */
+html.tK body { font-weight: 500; }
+html.tK body.dlayout .topbar { background: #fff !important; border-bottom: 0 !important; }
+html.tK #nbrand b { color: #111 !important; font-weight: 800 !important; }
+html.tK #ntop button { color: #111 !important; font-size: 16px !important; font-weight: 700 !important; opacity: .35; }
+html.tK #ntop button:hover, html.tK #ntop button.on { opacity: 1; }
+html.tK #ntop button.on::after { display: none !important; }
+/* 카드: 테두리 없이 아주 옅은 그림자, 크게 둥글게 */
+html.tK body.dlayout #app-view .card, html.tK .hcard, html.tK .ssched, html.tK .scard, html.tK .bsec, html.tK .bitem {
+  border: 0 !important; box-shadow: 0 2px 12px rgba(0,0,0,.05) !important;
+}
+html.tK .hcard:hover { box-shadow: 0 8px 24px rgba(0,0,0,.09) !important; }
+html.tK .pcard { border: 0 !important; box-shadow: none !important; }
+/* 제목: 검정 굵게, 크게 */
+html.tK body.dlayout #app-view .card-head h2 { font-size: 24px !important; font-weight: 800 !important; color: #111 !important; letter-spacing: -0.04em !important; }
+html.tK .hgreet { font-size: 26px !important; font-weight: 800 !important; color: #111 !important; letter-spacing: -0.04em; }
+html.tK .hcard h3 { font-size: 18px !important; color: #111 !important; letter-spacing: -0.03em; }
+html.tK .hic { display: none !important; }
+/* 바로가기 표시: 검정 동그라미 화살표 */
+html.tK .hcard h3 .hgo { width: 22px; height: 22px; border-radius: 50%; background: #111; color: #fff !important; font-size: 0 !important; display: inline-block; position: relative; }
+html.tK .hcard h3 .hgo::after { content: ''; position: absolute; left: 7px; top: 7px; width: 6px; height: 6px; border-top: 2px solid #fff; border-right: 2px solid #fff; transform: rotate(45deg); }
+/* 숫자 카드: 옅은 회색 판 */
+html.tK .kpi, html.tK .kpi.main, html.tK .kpi.warn { background: #f5f5f5 !important; border: 0 !important; border-radius: 16px !important; }
+html.tK .kpi b { font-weight: 800 !important; }
+/* 작은 탭: 회색 알약, 선택은 검정 (밑줄 아님) */
+html.tK body.dlayout #admin-view .subtabs:not([hidden]) { gap: 8px !important; border-bottom: 0 !important; margin: 4px 0 20px !important; }
+html.tK body.dlayout #admin-view .subtabs .subtab { background: #eeeeee !important; border: 0 !important; border-radius: 999px !important; padding: 9px 18px !important; margin: 0 !important; color: #333 !important; font-weight: 700 !important; }
+html.tK body.dlayout #admin-view .subtabs .subtab:hover { background: #e2e2e2 !important; }
+html.tK body.dlayout #admin-view .subtabs .subtab.active { background: #111 !important; color: #fff !important; }
+@media (max-width: 900px) {
+  html.tK body.dlayout #admin-view .subtabs:not([hidden]) { margin: 0 -12px 12px !important; padding: 2px 12px 4px !important; background: transparent !important; }
+}
+/* 버튼: 검정 알약 / 회색 알약 */
+html.tK body.dlayout #app-view .btn, html.tK .hbtn { border-radius: 999px !important; }
+html.tK body.dlayout #app-view #summary-csv-btn, html.tK body.dlayout #app-view #csv-btn, html.tK body.dlayout #app-view #ot-csv-btn, html.tK body.dlayout #app-view #today-refresh { background: #eeeeee !important; border: 0 !important; color: #111 !important; }
+html.tK .hbtn.ok { background: #111 !important; color: #fff !important; border: 0 !important; }
+html.tK .hbtn.no { background: #eeeeee !important; color: #333 !important; border: 0 !important; }
+html.tK #ot-list .btn.primary, html.tK td .btn.primary { background: #111 !important; color: #fff !important; border: 0 !important; }
+html.tK body.dlayout #app-view input, html.tK body.dlayout #app-view select { border-radius: 10px !important; }
+html.tK body.dlayout #app-view .filters { background: #f5f5f5 !important; border-radius: 16px !important; }
+/* 표: 머리줄 선 없이 */
+html.tK body.dlayout #app-view th { background: #fff !important; color: #999 !important; border-bottom: 1px solid #eee !important; }
+html.tK body.dlayout #app-view td { border-bottom-color: #f2f2f2 !important; }
+/* 이번 주 일정 칩: 무채색 + 지원만 옅은 색 */
+html.tK .hchip.short { background: #fff !important; color: #111 !important; box-shadow: inset 0 0 0 1px #ddd; }
+html.tK .hchip.sup { background: #111 !important; color: #fff !important; }
+html.tK .hlegend .hchip.short { background: #fff !important; box-shadow: inset 0 0 0 1px #bbb; } html.tK .hlegend .hchip.sup { background: #111 !important; }
+html.tK .hday.today .hd-h b { border-radius: 50% !important; }
+/* 출퇴근 시계 카드: 검정 */
+html.tK .clock-card .sclock { border-radius: 22px !important; }
+html.tK .clock-card .sclock #clock-in-btn { color: #111 !important; border-radius: 999px !important; }
+html.tK .clock-card .sclock #clock-out-btn { border-radius: 999px !important; }
+html.tK .spill { background: #eeeeee !important; color: #111 !important; border-radius: 999px !important; } html.tK .spill i { background: #111 !important; }
+/* 휴대폰 서랍 */
+html.tK #dnav .dsub.on, html.tK #dnav .dgroup:not(:has(.dsubs)).on > .dtop, html.tK #dnav .dgroup.folded.on > .dtop { background: #f2f2f2 !important; box-shadow: none !important; font-weight: 800 !important; }
+html.tK .hbar { background: #e9e9e9 !important; } html.tK .hbar i { background: #111 !important; } html.tK .hread > span b { color: #111 !important; }
+
+/* ---------- Y: 카카오 젊은 감성 (K 위에 덧씌움: 쨍한 색 덩어리, 아주 큰 굵은 글씨, 이모지 아이콘, #해시태그 알약, 동글동글) ---------- */
+html.tY body.dlayout, html.tY body.dlayout #app-view { background: #fff !important; }
+html.tY body.dlayout #app-view .card, html.tY .hcard, html.tY .ssched, html.tY .bsec { border-radius: 28px !important; box-shadow: 0 4px 24px rgba(0,0,0,.06) !important; }
+html.tY .hcard { transition: transform .2s, box-shadow .2s !important; }
+html.tY .hcard:not(.nogo):hover { transform: translateY(-4px); box-shadow: 0 14px 32px rgba(0,0,0,.10) !important; }
+html.tY #ntop button { font-size: 17px !important; font-weight: 800 !important; }
+
+/* 홈 인사말: 쨍한 하늘색 큰 배너 + 동글동글 색 공 */
+html.tY .hhead { position: relative; overflow: hidden; background: #00c8ff; border-radius: 32px; padding: 44px 48px; margin: 4px 0 24px !important; min-height: 92px; }
+html.tY .hgreet { font-size: 38px !important; font-weight: 900 !important; color: #111 !important; letter-spacing: -0.05em !important; position: relative; z-index: 1; }
+html.tY .hscope { font-size: 16px !important; color: rgba(0,0,0,.6) !important; font-weight: 700; position: relative; z-index: 1; }
+html.tY .hhead::before { content: ''; position: absolute; right: 120px; top: -30px; width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff7a8, #ffd600 55%, #f0a800); box-shadow: 0 12px 24px rgba(0,0,0,.15); }
+html.tY .hhead::after { content: ''; position: absolute; right: 36px; bottom: -40px; width: 120px; height: 120px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #c9b6ff, #7b5cff 60%, #5a3be0); box-shadow: 0 12px 24px rgba(0,0,0,.15); }
+
+/* 카드 제목: 크게 + 이모지 아이콘 */
+html.tY .hcard h3 { font-size: 20px !important; font-weight: 900 !important; letter-spacing: -0.04em; }
+html.tY .hic { display: inline-block !important; width: auto !important; height: auto !important; background: none !important; font-size: 24px; line-height: 1; }
+html.tY .hic-att::before { content: '⏰'; } html.tY .hic-week::before { content: '📅'; } html.tY .hic-ot::before { content: '🙋'; }
+html.tY .hic-notice::before { content: '📣'; } html.tY .hic-me::before { content: '👋'; }
+html.tY .hcount { background: #111; color: #fff !important; border-radius: 999px; padding: 2px 10px; font-size: 13px !important; }
+
+/* 오늘 출퇴근 칸: 색 덩어리 */
+html.tY .h-att-grid > div { border-radius: 22px !important; }
+html.tY .h-att-grid > .hbig { background: #ffe14d !important; }
+html.tY .h-att-grid > .hwork { background: #d4f3ff !important; }
+html.tY .hbig b { font-size: 56px !important; font-weight: 900 !important; letter-spacing: -0.04em; }
+html.tY .h-att-grid b { font-weight: 900 !important; }
+html.tY .h-att-grid span { color: #333 !important; font-weight: 700; }
+
+/* 이번 주 일정 */
+html.tY .hweek { border-radius: 22px !important; }
+html.tY .hchip { border-radius: 10px !important; }
+html.tY .hchip.short { background: #ffe14d !important; color: #111 !important; box-shadow: none !important; }
+html.tY .hchip.sup { background: #7b5cff !important; color: #fff !important; }
+html.tY .hlegend .hchip.short { background: #ffe14d !important; box-shadow: none; } html.tY .hlegend .hchip.sup { background: #7b5cff !important; }
+
+/* 페이지 제목 크게 */
+html.tY body.dlayout #app-view .card-head h2 { font-size: 30px !important; font-weight: 900 !important; letter-spacing: -0.05em !important; }
+html.tY .card-head h2 .hcnt { background: #111; color: #fff !important; border-radius: 999px; padding: 2px 12px; font-size: 15px !important; vertical-align: 4px; }
+
+/* 숫자 카드: 칸마다 다른 쨍한 파스텔 */
+html.tY .kpi { border-radius: 22px !important; padding: 20px 22px !important; }
+html.tY .kpi b { font-size: 30px !important; font-weight: 900 !important; letter-spacing: -0.04em; }
+html.tY .kpi span { color: #333 !important; font-weight: 700 !important; }
+html.tY .kpi-row > .kpi:nth-child(5n+1) { background: #ffe14d !important; }
+html.tY .kpi-row > .kpi:nth-child(5n+2) { background: #d4f3ff !important; }
+html.tY .kpi-row > .kpi:nth-child(5n+3) { background: #ebe4ff !important; }
+html.tY .kpi-row > .kpi:nth-child(5n+4) { background: #d9f7e8 !important; }
+html.tY .kpi-row > .kpi:nth-child(5n+5) { background: #ffe1ea !important; }
+html.tY .kpi.warn { background: #ffdfc7 !important; }
+
+/* 작은 탭: 카카오 '#테크 #디자인' 같은 큰 해시태그 알약, 선택은 노랑 */
+html.tY body.dlayout #admin-view .subtabs:not([hidden]) { gap: 10px !important; margin: 6px 0 24px !important; }
+html.tY body.dlayout #admin-view .subtabs .subtab { font-size: 16px !important; font-weight: 800 !important; padding: 12px 22px !important; background: #f0f0f0 !important; color: #333 !important; }
+html.tY body.dlayout #admin-view .subtabs .subtab::before { content: '#'; margin-right: 1px; }
+html.tY body.dlayout #admin-view .subtabs .subtab.active { background: #ffe14d !important; color: #111 !important; }
+@media (max-width: 900px) {
+  html.tY body.dlayout #admin-view .subtabs .subtab { font-size: 14px !important; padding: 9px 16px !important; }
+  html.tY .hhead { padding: 28px 24px; border-radius: 24px; }
+  html.tY .hgreet { font-size: 26px !important; }
+  html.tY .hhead::before { width: 90px; height: 90px; right: 60px; top: -24px; }
+  html.tY .hhead::after { width: 80px; height: 80px; right: -10px; bottom: -30px; }
+}
+
+/* 버튼: 검정 알약, 굵게 */
+html.tY body.dlayout #app-view .btn { font-weight: 800 !important; }
+html.tY .hbtn { font-weight: 800 !important; padding: 9px 16px !important; }
+
+/* 출·퇴근: 인사말 크게 + 하늘색 시계 카드 + 노란 스케줄 */
+html.tY .clock-card.sflat #dgreet, html.tY .clock-card .dgreet { font-size: 32px !important; font-weight: 900 !important; letter-spacing: -0.05em !important; }
+html.tY .ssched { background: #ffe14d !important; box-shadow: none !important; }
+html.tY .ssched h3 { font-size: 20px !important; font-weight: 900 !important; }
+html.tY .ssched .spill { background: #111 !important; color: #fff !important; } html.tY .ssched .spill i { background: #ffe14d !important; }
+html.tY .clock-card .sclock { background: #00c8ff !important; border-radius: 32px !important; color: #111 !important; }
+html.tY .clock-card .sclock .now-date, html.tY .clock-card .sclock .now-time, html.tY .clock-card .sclock .status-row strong, html.tY .clock-card .sclock .status-row .muted { color: #111 !important; }
+html.tY .clock-card .sclock .now-time { font-size: 48px !important; font-weight: 900 !important; border-bottom-color: rgba(0,0,0,.12) !important; }
+html.tY .clock-card .sclock .status-row > div { background: rgba(255,255,255,.45) !important; border-radius: 18px !important; }
+html.tY .clock-card .sclock #clock-in-btn { background: #111 !important; color: #fff !important; }
+html.tY .clock-card .sclock #clock-out-btn { background: #fff !important; color: #111 !important; border: 0 !important; }
+html.tY .clock-card .sclock #clock-out-btn:disabled, html.tY .clock-card .sclock #clock-in-btn:disabled { opacity: .45; }
+html.tY .clock-card .sclock .badge { background: #fff !important; color: #111 !important; }
+html.tY .kpi-row.auto .kpi b { font-size: clamp(18px, 1.7vw, 26px) !important; }
