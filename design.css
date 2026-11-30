@@ -675,4 +675,5 @@ body.ntop #admin-view .subtabs .subtab.feat-job { display: none; }
   body.dlayout #admin-view .subtabs .ot-badge { background: #f04452; color: #fff; }
   body.dlayout #admin-view .subtabs .subtab.active .ot-badge { background: #fff; color: #3182f6; }
   body.dlayout #admin-view .subtabs .subtab.feat-job, body.dlayout #admin-view .subtabs #manager-note { display: none; }
-}
+}/* 제목 옆 인원 수 (퇴사자 관리) */
+.card-head h2 .hcnt { color: #3182f6; font-size: .8em; font-weight: 800; margin-left: 6px; }

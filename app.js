@@ -2739,7 +2739,10 @@
     const list = staff.filter((s) => s.deleted_at && matchBranch(s.branch_id, fb) && (!q || s.name.includes(q)))
       .sort((a, b) => b.deleted_at.localeCompare(a.deleted_at) || a.name.localeCompare(b.name, 'ko'));
     const known = retiredInfo.size > 0 || !staff.some((s) => s.deleted_at);
-    kpiFill('retired-list', [['퇴사자', `${list.length}명`, 'main']]); // 보관 기간 경과 카드·보존 기한 칸은 2026-11-30 사용자 요청으로 뺌
+    // 숫자 카드가 하나만 남아 화면 폭 전체로 늘어나 어색해서 카드 대신 제목 옆에 인원만 표시 (2026-11-30)
+    kpiFill('retired-list', null);
+    const rh = document.querySelector('#sub-retired .card-head h2');
+    if (rh) rh.innerHTML = `퇴사자 관리 <span class="hcnt">${list.length}명</span>`;
     $('retired-list').innerHTML = list.map((s) => {
       const info = retiredInfo.get(s.id);
       const period = !info ? '-' : info.first_date ? `${info.first_date} ~ ${info.last_date}` : '-';
