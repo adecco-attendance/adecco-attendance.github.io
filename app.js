@@ -228,7 +228,7 @@
     return ws;
   }
   async function downloadXlsx(filename, lines, { sheetName = '목록', sheets = [], ...opts } = {}) {
-    try { await loadXlsx(); } catch (e) { alert(e.message); return; }
+    try { await loadXlsx(); } catch (e) { uiAlert(e.message); return; }
     const X = window.XLSX;
     const wb = X.utils.book_new();
     X.utils.book_append_sheet(wb, makeSheet(X, lines, opts), sheetName);
@@ -237,6 +237,29 @@
   }
 
   function showError(el, msg) { el.textContent = msg; el.hidden = !msg; }
+  // 브라우저 기본 알림창(alert·confirm·prompt) 대신 화면 디자인에 맞춘 창 (2026-12-01)
+  //  uiAlert(메시지) / await uiConfirm(메시지) → true·false / await uiPrompt(메시지, 기본값) → 글자 또는 null(취소)
+  function uiModal(msg, input = null, cancel = true, label = '') {
+    return new Promise((resolve) => {
+      const d = $('ui-dialog');
+      if (d.open) d.close(); // 이미 떠 있는 알림이 있으면 새 것으로 바꿈
+      const inp = $('ui-input');
+      $('ui-msg').textContent = String(msg ?? '');
+      inp.hidden = input === null; inp.value = input ?? '';
+      $('ui-label').textContent = label; $('ui-label').hidden = input === null || !label;
+      $('ui-cancel').hidden = !cancel;
+      let settled = false;
+      const done = (v) => { if (settled) return; settled = true; d.close(); resolve(v); };
+      $('ui-form').onsubmit = (e) => { e.preventDefault(); done(input === null ? true : inp.value); };
+      $('ui-cancel').onclick = () => done(input === null ? false : null);
+      d.oncancel = (e) => { e.preventDefault(); done(input === null ? !cancel : null); };
+      d.showModal();
+      (input === null ? $('ui-ok') : inp).focus();
+    });
+  }
+  const uiAlert = (msg) => uiModal(msg, null, false);
+  const uiConfirm = (msg) => uiModal(msg);
+  const uiPrompt = (msg, def = '', label = '') => uiModal(msg, def ?? '', true, label);
   function monthRange(ym) {
     const [y, m] = ym.split('-').map(Number);
     const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -558,9 +581,9 @@
     } else if (e.target.matches('[data-notice-edit]')) {
       openNoticeDialog(x);
     } else if (e.target.matches('[data-notice-del]')) {
-      if (!confirm(`'${x.title}' 공지를 삭제할까요?\n삭제하면 되돌릴 수 없습니다.`)) return;
+      if (!await uiConfirm(`'${x.title}' 공지를 삭제할까요?\n삭제하면 되돌릴 수 없습니다.`)) return;
       const { error } = await sb.from('notices').delete().eq('id', x.id);
-      if (error) return alert(errMsg(error));
+      if (error) return uiAlert(errMsg(error));
       noticeOpen.delete(x.id);
       await loadNotices(); renderNotices();
     }
@@ -797,7 +820,7 @@
 
   async function doClock(fn, label) {
     if (!gpsAllowed()) return setMsg('점포 반경 안에서만 출퇴근할 수 있습니다.', 'err');
-    if (!confirm(`${label} 하시겠습니까?`)) return;
+    if (!await uiConfirm(`${label} 하시겠습니까?`)) return;
     $('clock-in-btn').disabled = true; $('clock-out-btn').disabled = true;
     setMsg('');
     const args = branchLoc() && geo.status === 'ok' ? { p_lat: geo.lat, p_lng: geo.lng } : {};
@@ -856,20 +879,26 @@
   async function loadMyRecords() {
     if (!me || !$('my-month').value) return;
     const [from, to] = monthRange($('my-month').value);
-    const [att, ot] = await Promise.all([
+    const today = ymd(new Date());
+    const [att, ot, fx] = await Promise.all([
       sb.from('attendance')
         .select('*, branch:branches!attendance_branch_id_fkey(name, work_start, work_end)').eq('user_id', me.id)
         .gte('work_date', from).lte('work_date', to)
         .order('work_date', { ascending: false }),
       sb.from('overtime_requests').select('*').eq('user_id', me.id).eq('status', 'approved')
         .gte('work_date', shiftDate(from, -1)).lte('work_date', to),
+      sb.from('attendance_fix_requests').select('*').eq('user_id', me.id)
+        .gte('work_date', shiftDate(today, -30)).order('created_at', { ascending: false }).limit(20),
     ]);
+    myFix = fx.error ? [] : fx.data; // 수정 요청 (최근 30일)
+    renderMyFix();
     const tbody = $('my-records');
     const error = att.error || ot.error;
-    if (error) { tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
+    if (error) { tbody.innerHTML = `<tr><td colspan="7" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
     const data = att.data;
+    myRecs = data;
     const reqs = ot.data;
-    if (!data.length) { tbody.innerHTML = '<tr><td colspan="6" class="empty">기록이 없습니다.</td></tr>'; $('my-summary').textContent = ''; return; }
+    if (!data.length) { tbody.innerHTML = '<tr><td colspan="7" class="empty">기록이 없습니다.</td></tr>'; $('my-summary').textContent = ''; return; }
     let regSum = 0;
     let otSum = 0;
     tbody.innerHTML = data.map((r) => {
@@ -886,10 +915,74 @@
         <td>${fmtDur(reg)}</td>
         <td>${fmtDur(otMs)}${extra >= UNAPPROVED_SHOW_MS ? `<span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}</td>
         <td class="note">${esc(r.note)}${r.updated_at ? ' <span class="edited">(수정됨)</span>' : ''}</td>
+        <td>${myFix.some((f) => f.status === 'pending' && f.attendance_id === r.id) ? '<span class="tag-open">수정 요청 중</span>'
+          : r.work_date >= shiftDate(today, -7) ? `<button type="button" class="btn small" data-fix="${r.id}">수정 요청</button>` : ''}</td>
       </tr>`;
     }).join('');
     $('my-summary').textContent = `근무일 ${data.length}일 · 정규 ${fmtDur(regSum)} · 초과근무 ${fmtDur(otSum)} · 총 근무시간 ${fmtDur(regSum + otSum)}`;
   }
+
+  // ---------------------------------------------------------------
+  //  직원: 출퇴근 기록 수정·추가 요청 (최근 7일, 승인되면 기록에 바로 반영 — 2026-12-01)
+  // ---------------------------------------------------------------
+  let myRecs = [];
+  let myFix = [];
+  let fixTarget = null;
+  function renderMyFix() {
+    const rows = myFix.filter((f) => f.status !== 'cancelled').slice(0, 5);
+    $('my-fix').hidden = !rows.length;
+    $('my-fix').innerHTML = rows.length ? '<b class="fixlist-h">수정 요청 내역</b>' + rows.map((f) => `<div class="fixrow">
+        <span>${dateLabel(f.work_date)} · ${f.kind === 'add' ? '누락 신청' : '수정'} · 출근 ${hm(f.req_in)} · 퇴근 ${hm(f.req_out)}</span>
+        ${otStatusTag(f.status)}${f.status === 'pending' ? `<button type="button" class="btn small" data-fix-cancel="${f.id}">취소</button>` : ''}
+        ${f.status === 'rejected' && f.review_note ? `<small>반려 사유: ${esc(f.review_note)}</small>` : ''}
+      </div>`).join('') : '';
+  }
+  function openFix(rec) {
+    fixTarget = rec || null;
+    const today = ymd(new Date());
+    const date = rec ? rec.work_date : today;
+    const b = myBranchOn(date);
+    const hrs = hoursFor(b?.id ?? null, date, b);
+    $('fix-title').textContent = rec ? '근태 수정 요청' : '출퇴근 누락 신청';
+    $('fix-old').textContent = rec ? '' : '출근·퇴근을 모두 찍지 못한 날의 근무 시간을 신청합니다.';
+    $('fix-old').hidden = !!rec;
+    $('fix-date').value = date; $('fix-date').disabled = !!rec;
+    $('fix-date').min = shiftDate(today, -7); $('fix-date').max = today;
+    $('fix-in').value = rec ? hm(rec.clock_in) : (tmLabel(hrs.start) || '09:00');
+    $('fix-out').value = rec?.clock_out ? hm(rec.clock_out) : (tmLabel(hrs.end) || '18:00');
+    $('fix-reason').value = '';
+    showError($('fix-error'), '');
+    $('fix-dialog').showModal();
+  }
+  $('fix-add-btn').addEventListener('click', () => openFix(null));
+  $('fix-cancel').addEventListener('click', () => $('fix-dialog').close());
+  $('my-records').addEventListener('click', (e) => {
+    const id = e.target.closest('[data-fix]')?.dataset.fix;
+    if (id) openFix(myRecs.find((r) => String(r.id) === id));
+  });
+  $('my-fix').addEventListener('click', async (e) => {
+    const id = e.target.closest('[data-fix-cancel]')?.dataset.fixCancel;
+    if (!id || !await uiConfirm('이 수정 요청을 취소하시겠습니까?')) return;
+    const { error } = await sb.rpc('cancel_attendance_fix', { p_id: Number(id) });
+    if (error) return uiAlert(errMsg(error));
+    loadMyRecords();
+  });
+  $('fix-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const date = fixTarget ? fixTarget.work_date : $('fix-date').value;
+    const pin = new Date(`${date}T${$('fix-in').value}:00+09:00`);
+    let pout = new Date(`${date}T${$('fix-out').value}:00+09:00`);
+    if (pout <= pin) pout = new Date(pout.getTime() + 864e5); // 다음 날 퇴근
+    const btn = e.submitter; btn.disabled = true;
+    const { error } = await sb.rpc('request_attendance_fix', {
+      p_att: fixTarget?.id ?? null, p_date: date, p_in: pin.toISOString(), p_out: pout.toISOString(), p_reason: $('fix-reason').value.trim(),
+    });
+    btn.disabled = false;
+    if (error) return showError($('fix-error'), errMsg(error));
+    $('fix-dialog').close();
+    $('my-month').value = date.slice(0, 7);
+    loadMyRecords();
+  });
 
   // ---------------------------------------------------------------
   //  직원: 초과근무 신청
@@ -1003,9 +1096,9 @@
 
   $('my-ot').addEventListener('click', async (e) => {
     const id = e.target.closest('[data-ot-cancel]')?.dataset.otCancel;
-    if (!id || !confirm('이 초과근무 신청을 취소하시겠습니까?')) return;
+    if (!id || !await uiConfirm('이 초과근무 신청을 취소하시겠습니까?')) return;
     const { error } = await sb.rpc('cancel_overtime', { p_id: Number(id) });
-    if (error) return alert(errMsg(error));
+    if (error) return uiAlert(errMsg(error));
     loadMyOvertime();
   });
 
@@ -1034,7 +1127,7 @@
 
   async function loadBranches() {
     const { data, error } = await sb.from('branches').select('*').order('name');
-    if (error) { alert(errMsg(error)); return; }
+    if (error) { uiAlert(errMsg(error)); return; }
     branches = data;
     await loadJobGroups();
     ['p-branch', 'd-branch', 'o-branch', 's-branch', 'r-branch'].forEach((id) => {
@@ -1090,7 +1183,7 @@
     const name = $('job-name').value.trim();
     if (!name) return;
     const { error } = await sb.from('job_groups').insert({ name, sort: jobGroups.length + 1 });
-    if (error) return alert(/duplicate|unique/i.test(error.message) ? '같은 이름의 분류가 이미 있습니다.' : errMsg(error));
+    if (error) return uiAlert(/duplicate|unique/i.test(error.message) ? '같은 이름의 분류가 이미 있습니다.' : errMsg(error));
     $('job-name').value = '';
     await loadJobGroups();
     renderJobGroups(); renderStaff();
@@ -1101,15 +1194,15 @@
     const g = jobGroups.find((x) => x.id === Number(chip.dataset.id));
     if (!g) return;
     if (e.target.matches('[data-job-rename]')) {
-      const name = prompt('분류 이름을 바꿉니다.', g.name);
+      const name = await uiPrompt('분류 이름을 바꿉니다.', g.name);
       if (name === null || !name.trim() || name.trim() === g.name) return;
       const { error } = await sb.from('job_groups').update({ name: name.trim() }).eq('id', g.id);
-      if (error) return alert(/duplicate|unique/i.test(error.message) ? '같은 이름의 분류가 이미 있습니다.' : errMsg(error));
+      if (error) return uiAlert(/duplicate|unique/i.test(error.message) ? '같은 이름의 분류가 이미 있습니다.' : errMsg(error));
     } else if (e.target.matches('[data-job-del]')) {
       const n = staff.filter((s) => s.job_group_id === g.id && !s.deleted_at).length;
-      if (!confirm(`'${g.name}' 분류를 삭제할까요?${n ? `\n이 분류의 직원 ${n}명은 '미지정'이 됩니다.` : ''}\n과거 출퇴근 기록의 분류 표시도 비워집니다.`)) return;
+      if (!await uiConfirm(`'${g.name}' 분류를 삭제할까요?${n ? `\n이 분류의 직원 ${n}명은 '미지정'이 됩니다.` : ''}\n과거 출퇴근 기록의 분류 표시도 비워집니다.`)) return;
       const { error } = await sb.from('job_groups').delete().eq('id', g.id);
-      if (error) return alert(errMsg(error));
+      if (error) return uiAlert(errMsg(error));
       await loadStaff();
     } else return;
     await loadJobGroups();
@@ -1176,9 +1269,9 @@
     const msg = s.start_date > today
       ? `${s.person?.name}님의 ${s.to_branch?.name} 지원 근무(${supportLabel(s)})를 취소할까요?`
       : `${s.person?.name}님의 ${s.to_branch?.name} 지원 근무(${supportLabel(s)}) 등록을 삭제할까요?\n이미 남은 출퇴근 기록은 그대로 ${s.to_branch?.name} 기록으로 유지됩니다.`;
-    if (!confirm(msg)) return;
+    if (!await uiConfirm(msg)) return;
     const { error } = await sb.from('support_assignments').delete().eq('id', s.id);
-    if (error) return alert(errMsg(error));
+    if (error) return uiAlert(errMsg(error));
     spMsg('');
     await loadSupports();
     renderSupports(); renderStaff();
@@ -1186,7 +1279,7 @@
 
   async function loadStaff() {
     const { data, error } = await fetchAll(() => sb.from('profiles').select('*').order('name').order('id'));
-    if (error) { alert(errMsg(error)); return; }
+    if (error) { uiAlert(errMsg(error)); return; }
     staff = data;
     fillUserSelects();
     if (isMgr()) updateRetiredBadge();
@@ -1243,7 +1336,7 @@
     const del = await sb.from('manager_branches').delete().eq('user_id', mbUser.id);
     const ins = !del.error && ids.length ? await sb.from('manager_branches').insert(ids.map((b) => ({ user_id: mbUser.id, branch_id: b }))) : { error: null };
     btn.disabled = false;
-    if (del.error || ins.error) return alert(errMsg(del.error || ins.error));
+    if (del.error || ins.error) return uiAlert(errMsg(del.error || ins.error));
     $('mb-dialog').close();
     await loadMgrBranches();
     renderStaff();
@@ -1375,16 +1468,18 @@
     if (!baseP || fresh) baseP = Promise.all([loadBranches(), loadStaff()]);
     return baseP;
   }
+  function ensureAdminDefaults() {
+    if (adminReady) return;
+    const ym = ymd(new Date()).slice(0, 7);
+    setMonth('p', ym);
+    setMonth('d', ym);
+    setMonth('o', ym);
+    $('o-status').value = 'pending';
+    adminReady = true;
+  }
   async function initAdmin() {
     if (!isMgr() && !isManager()) return;
-    if (!adminReady) {
-      const ym = ymd(new Date()).slice(0, 7);
-      setMonth('p', ym);
-      setMonth('d', ym);
-      setMonth('o', ym);
-      $('o-status').value = 'pending';
-      adminReady = true;
-    }
+    ensureAdminDefaults();
     if (!adminLoaded) {
       // 처음 한 번: 점포·직원을 동시에 받아온 뒤 기록 조회 (느린 계정 상태는 기다리지 않음)
       await loadBase();
@@ -1492,6 +1587,7 @@
   const HAV = ['#3182f6', '#f04452', '#00b386', '#ff9f1a', '#8b5cf6', '#14b8c4'];
   const havColor = (n) => HAV[[...(n || '?')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % HAV.length];
   let homeOt = [];
+  let homeFix = [];
   let homeSeq = 0;
   let homeOnce = false; // 처음 홈은 접속할 때 미리 받은 점포·직원 목록을 그대로 씀
   async function loadHome() {
@@ -1513,8 +1609,10 @@
       sb.from('overtime_requests').select('*, branch:branches!overtime_requests_branch_id_fkey(name), profile:profiles!overtime_requests_user_id_fkey(name)')
         .eq('status', 'pending').order('work_date', { ascending: false }).order('start_at').limit(200),
       isManager() ? sb.from('attendance').select('clock_in, clock_out').eq('user_id', me.id).eq('work_date', today).maybeSingle() : Promise.resolve({ data: null }),
+      sb.from('attendance_fix_requests').select('*, branch:branches!attendance_fix_requests_branch_id_fkey(name), profile:profiles!attendance_fix_requests_user_id_fkey(name)')
+        .eq('status', 'pending').order('work_date', { ascending: false }).limit(200),
     ]);
-    const [[att, miss, ot, mine]] = await Promise.all([qP, baseReady]);
+    const [[att, miss, ot, mine, fix]] = await Promise.all([qP, baseReady]);
     if (seq !== homeSeq) return;
     const scoped = scopeBranches().filter((b) => (isManager() ? b.id === me.branch_id : true));
     $('h-scope').textContent = isHQ() ? `총괄 매니저 · 전체 점포 ${branches.filter((b) => b.is_active).length}곳`
@@ -1541,17 +1639,25 @@
     }
     // 초과근무 승인 대기 (본인 신청은 총괄이 처리하므로 슈퍼바이저·권역 매니저 화면에서는 버튼 없음)
     homeOt = (ot.data || []).filter((q) => inScope(q.branch_id));
-    $('h-ot-n').textContent = homeOt.length ? `${homeOt.length}건` : '';
+    homeFix = (fix.error ? [] : fix.data || []).filter((f) => inScope(f.branch_id));
     $('ot-badge').hidden = !homeOt.length; $('ot-badge').textContent = homeOt.length ? String(homeOt.length) : ''; // 메뉴 배지도 같은 결과로 (따로 조회 안 함)
-    $('h-ot-list').innerHTML = homeOt.slice(0, 3).map((q) => {
-      const n = q.profile?.name || '';
-      const mineOt = noSelf() && q.user_id === me.id;
-      return `<div class="hot" data-hot="${q.id}">
+    // 초과근무 승인 대기 · 기록 수정 요청: 칸을 따로 두고 각각 바로 승인·반려 (2026-12-01)
+    const hotRow = (k, x) => {
+      const n = x.profile?.name || '';
+      const self = noSelf() && x.user_id === me.id;
+      const what = k === 'ot' ? `${dateLabel(x.work_date)} ${otTimeLabel(x)}` : `${dateLabel(x.work_date)} ${fixLabel(x)}`;
+      return `<div class="hot" data-hot="${k}:${x.id}">
         <span class="pav" style="background:${havColor(n)}">${esc(n.slice(0, 1))}</span>
-        <div class="hot-i"><b>${esc(n)}<small>${esc(q.branch?.name || '미지정')}</small></b><span>${dateLabel(q.work_date)} ${otTimeLabel(q)} · ${esc(q.reason || '')}</span></div>
-        <div class="hot-b">${mineOt ? '<span class="muted small">매니저 처리</span>' : '<button type="button" class="hbtn no" data-hot-no>반려</button><button type="button" class="hbtn ok" data-hot-ok>승인</button>'}</div>
+        <div class="hot-i"><b>${esc(n)}<small>${esc(x.branch?.name || '미지정')}</small></b><span>${what} · ${esc(x.reason || '')}</span></div>
+        <div class="hot-b">${self ? '<span class="muted small">매니저 처리</span>' : '<button type="button" class="hbtn no" data-hot-no>반려</button><button type="button" class="hbtn ok" data-hot-ok>승인</button>'}</div>
       </div>`;
-    }).join('') + (homeOt.length > 3 ? `<p class="hmore">외 ${homeOt.length - 3}건 더 보기 ›</p>` : '') || '<p class="hempty">대기 중인 신청이 없습니다.</p>';
+    };
+    $('h-ot-n').textContent = homeOt.length ? `${homeOt.length}건` : '';
+    $('h-ot-list').innerHTML = homeOt.slice(0, 3).map((q) => hotRow('ot', q)).join('')
+      + (homeOt.length > 3 ? `<p class="hmore">외 ${homeOt.length - 3}건 더 보기 ›</p>` : '') || '<p class="hempty">대기 중인 신청이 없습니다.</p>';
+    $('h-fix-n').textContent = homeFix.length ? `${homeFix.length}건` : '';
+    $('h-fix-list').innerHTML = homeFix.slice(0, 3).map((f) => hotRow('fix', f)).join('')
+      + (homeFix.length > 3 ? `<p class="hmore">외 ${homeFix.length - 3}건 더 보기 ›</p>` : '') || '<p class="hempty">대기 중인 요청이 없습니다.</p>';
     // 이번 주 일정 (월~일): 단축근무일 · 지원 근무
     const base = new Date(`${today}T12:00:00+09:00`);
     const dow = (base.getUTCDay() + 6) % 7; // 월=0
@@ -1639,20 +1745,22 @@
   $('home-view').addEventListener('click', async (e) => {
     const ok = e.target.closest('[data-hot-ok]'); const no = e.target.closest('[data-hot-no]');
     if (ok || no) {
-      const q = homeOt.find((x) => String(x.id) === e.target.closest('[data-hot]').dataset.hot);
+      const [k, id] = e.target.closest('[data-hot]').dataset.hot.split(':');
+      const q = (k === 'fix' ? homeFix : homeOt).find((x) => String(x.id) === id);
       if (!q) return;
-      const label = `${q.profile?.name}님의 초과근무(${dateLabel(q.work_date)} ${otTimeLabel(q)})`;
-      const note = prompt(ok ? `${label}를 승인합니다.\n메모(선택):` : `${label}를 반려합니다.\n반려 사유(필수):`, '');
+      if (k === 'fix') { if (await reviewFix(q, !!ok)) loadHome(); return; }
+      const note = await uiPrompt(`${q.profile?.name}님의 초과근무를 ${ok ? '승인' : '반려'}할까요?\n${dateLabel(q.work_date)} ${otTimeLabel(q)}`, '', ok ? '메모 (선택)' : '반려 사유 (필수)');
       if (note === null) return;
-      if (no && !note.trim()) return alert('반려 사유를 입력하세요.');
+      if (no && !note.trim()) return uiAlert('반려 사유를 입력하세요.');
       const { error } = await sb.rpc('review_overtime', { p_id: q.id, p_approve: !!ok, p_note: note.trim() || null });
-      if (error) return alert(errMsg(error));
+      if (error) return uiAlert(errMsg(error));
       loadHome(); loadOtBadge();
       return;
     }
     if (e.target.closest('form, .msg')) return; // 홈 안의 신청 양식을 누를 때는 화면 이동 안 함
     const card = e.target.closest('.hcard[data-go]');
     if (!card || !card.dataset.go) return;
+    if (card.id === 'h-fix-card') return showFixInDaily(); // 기록 수정 요청 → 일자별 근무현황에서 요청만 보기
     const [v, s] = card.dataset.go.split(':');
     const t = document.querySelector(`.topbar .tab[data-view="${v}"]`);
     if (!t || t.hidden) return;
@@ -1666,6 +1774,44 @@
     if (s) document.querySelector(`#admin-view .subtabs[data-for="${v}"] [data-sub="${s}"]`)?.click();
     window.scrollTo(0, 0);
   });
+
+  // ---- 출퇴근 기록 수정 요청 처리 (홈·일자별 근무현황 공용, 2026-12-01) ----
+  const fixLabel = (f) => (f.kind === 'add' ? `누락 신청 ${hm(f.req_in)}~${hm(f.req_out)}`
+    : `${hm(f.old_in)}~${f.old_out ? hm(f.old_out) : '퇴근 없음'} → ${hm(f.req_in)}~${hm(f.req_out)}`);
+  async function reviewFix(f, approve) {
+    if (!f) return false;
+    const note = await uiPrompt(`${f.profile?.name}님의 ${f.kind === 'add' ? '출퇴근 누락 신청' : '근태 수정 요청'}을 ${approve ? '승인' : '반려'}할까요?\n${dateLabel(f.work_date)} · 출근 ${hm(f.req_in)} · 퇴근 ${hm(f.req_out)}${approve ? '\n승인하면 출퇴근 기록에 바로 반영됩니다.' : ''}`, '', approve ? '메모 (선택)' : '반려 사유 (필수)');
+    if (note === null) return false;
+    if (!approve && !note.trim()) { uiAlert('반려 사유를 입력하세요.'); return false; }
+    const { error } = await sb.rpc('review_attendance_fix', { p_id: f.id, p_approve: approve, p_note: note.trim() || null });
+    if (error) { uiAlert(errMsg(error)); return false; }
+    return true;
+  }
+  // 홈 '근태 수정 요청' 칸 → 일자별 근무현황을 요청이 있는 기간으로 열고 요청만 보기
+  function showFixInDaily() {
+    ensureAdminDefaults();
+    const today = ymd(new Date());
+    const from = homeFix.reduce((a, f) => (f.work_date < a ? f.work_date : a), shiftDate(today, -7));
+    $('d-month').value = ''; $('d-from').value = from; $('d-to').value = today;
+    dailyFixOnly = true;
+    const t = document.querySelector('.topbar .tab[data-view="admin"]');
+    if (!t.classList.contains('active')) t.click();
+    const sub = document.querySelector('#admin-view .subtabs[data-for="admin"] [data-sub="daily"]');
+    if (sub.classList.contains('active')) loadDaily(); else sub.click();
+    window.scrollTo(0, 0);
+  }
+  function fetchFixes(prefix) {
+    const fb = $(`${prefix}-branch`).value;
+    const fu = $(`${prefix}-user`).value;
+    let q = sb.from('attendance_fix_requests')
+      .select('*, branch:branches!attendance_fix_requests_branch_id_fkey(name), profile:profiles!attendance_fix_requests_user_id_fkey(name)')
+      .eq('status', 'pending').gte('work_date', $(`${prefix}-from`).value).lte('work_date', $(`${prefix}-to`).value)
+      .order('work_date', { ascending: false });
+    if (fb === 'none') q = q.is('branch_id', null);
+    else if (fb) q = q.eq('branch_id', fb);
+    if (fu) q = q.eq('user_id', fu);
+    return q;
+  }
 
   // 필터 조건으로 출퇴근 기록 조회 (1,000건 넘어도 전부)
   function fetchRecords(prefix) {
@@ -1734,19 +1880,22 @@
   // ---- 일자별 근무현황 조회 (일자별로 묶어서 표시) ----
   let dailyRows = [];
   let dailyOt = [];
+  let dailyFix = [];
+  let dailyFixOnly = false;
   let dailySeq = 0;
   async function loadDaily(quiet = false) {
     if (!$('d-from').value || !$('d-to').value) return;
     const seq = ++dailySeq;
     const tbody = $('admin-records');
     if (!quiet) tbody.innerHTML = '<tr><td colspan="9" class="empty">불러오는 중...</td></tr>';
-    const [att, ot] = await Promise.all([fetchRecords('d'), fetchApprovedOt('d')]);
+    const [att, ot, fx] = await Promise.all([fetchRecords('d'), fetchApprovedOt('d'), fetchFixes('d')]);
     if (seq !== dailySeq) return;
     const error = att.error || ot.error;
     if (error) { tbody.innerHTML = `<tr><td colspan="9" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
     const data = att.data.filter((r) => nameHit('d', r.profile?.name) && jobHit('d', recJob(r)));
     dailyRows = data;
     dailyOt = ot.data;
+    dailyFix = fx.error ? [] : fx.data.filter((f) => nameHit('d', f.profile?.name)); // 대기 중인 기록 수정 요청
     if (quiet !== true) { dayOpen = new Set(data.length ? [data[0].work_date] : []); dayLimit.clear(); } // 새로 조회: 가장 최근 날짜만 펼침
     renderDaily();
   }
@@ -1755,28 +1904,48 @@
   let dayOpen = new Set();
   const dayLimit = new Map();
   let dayGroups = [];
+  // 기록 수정 요청 줄 (해당 기록 바로 아래, 기록 추가 요청은 그 날짜 묶음 끝)
+  const fixReqRow = (f) => {
+    const self = noSelf() && f.user_id === me.id;
+    return `<tr class="fix-req"><td colspan="9"><div class="fixreq">
+      <i class="hkind fix">${f.kind === 'add' ? '출퇴근 누락 신청' : '수정 요청'}</i>
+      ${f.kind === 'add' ? `<b>${esc(f.profile?.name || '')}</b><span class="muted small">${esc(f.branch?.name || '미지정')}</span>` : ''}
+      <span class="fixreq-t">${f.kind === 'add' ? '' : `${hm(f.old_in)}~${f.old_out ? hm(f.old_out) : '퇴근 없음'} → `}<b>${hm(f.req_in)}~${hm(f.req_out)}</b> · ${esc(f.reason || '')}</span>
+      <span class="fixreq-b">${self ? '<span class="muted small">매니저 처리</span>' : `<button type="button" class="hbtn no" data-fixrv-no="${f.id}">반려</button><button type="button" class="hbtn ok" data-fixrv-ok="${f.id}">승인</button>`}</span>
+    </div></td></tr>`;
+  };
   function renderDaily() {
     const tbody = $('admin-records');
-    const data = dailyRows;
+    const fixByAtt = new Map(dailyFix.filter((f) => f.kind === 'modify' && f.attendance_id).map((f) => [f.attendance_id, f]));
+    const fixAdds = dailyFix.filter((f) => f.kind === 'add');
+    const nFix = fixByAtt.size + fixAdds.length;
+    if (!nFix) dailyFixOnly = false;
+    const data = dailyFixOnly ? dailyRows.filter((r) => fixByAtt.has(r.id)) : dailyRows; // '수정 요청' 숫자 카드를 누르면 요청 있는 기록만
     $('d-tools').hidden = !data.length;
-    if (!data.length) { tbody.innerHTML = `<tr><td colspan="9" class="empty">${nameQ('d') ? `"${esc(nameQ('d'))}" 이름의 기록이 없습니다.` : '기록이 없습니다.'}</td></tr>`; kpiFill('admin-records', null); $('admin-summary').textContent = ''; return; }
+    if (!data.length && !fixAdds.length) { tbody.innerHTML = `<tr><td colspan="9" class="empty">${nameQ('d') ? `"${esc(nameQ('d'))}" 이름의 기록이 없습니다.` : '기록이 없습니다.'}</td></tr>`; kpiFill('admin-records', null); $('admin-summary').textContent = ''; return; }
     const workMs = (r) => regularMs(r) + approvedOtMsForRow(r, dailyOt);
 
-    // 날짜별 그룹 (data는 날짜 내림차순, 같은 날은 출근 빠른 순)
+    // 날짜별 그룹 (data는 날짜 내림차순, 같은 날은 출근 빠른 순) + 기록 추가 요청만 있는 날짜
     const groups = [];
     data.forEach((r) => {
       const last = groups[groups.length - 1];
       if (last && last.date === r.work_date) last.rows.push(r);
-      else groups.push({ date: r.work_date, rows: [r] });
+      else groups.push({ date: r.work_date, rows: [r], adds: [] });
     });
+    fixAdds.forEach((f) => {
+      const g = groups.find((x) => x.date === f.work_date);
+      if (g) g.adds.push(f); else groups.push({ date: f.work_date, rows: [], adds: [f] });
+    });
+    groups.sort((a, b) => b.date.localeCompare(a.date));
     dayGroups = groups;
     tbody.innerHTML = groups.map((g) => {
       const open = g.rows.filter((r) => !r.clock_out).length;
       const total = g.rows.reduce((s, r) => s + workMs(r), 0);
-      const isOpen = dayOpen.has(g.date);
+      const gFix = g.rows.filter((r) => fixByAtt.has(r.id)).length + g.adds.length;
+      const isOpen = dailyFixOnly || dayOpen.has(g.date);
       const head = `
       <tr class="day-head${isOpen ? ' open' : ''}" data-day="${g.date}"><td colspan="9"><span class="day-caret">▸</span>${dateLabel(g.date)}
-        <span class="day-meta">출근 ${g.rows.length}명${open ? ` · 미퇴근 ${open}건` : ''} · 근무시간 합계 ${fmtDur(total)}</span></td></tr>`;
+        <span class="day-meta">출근 ${g.rows.length}명${open ? ` · 미퇴근 ${open}건` : ''} · 근무시간 합계 ${fmtDur(total)}</span>${gFix ? ` <i class="hkind fix">수정 요청 ${gFix}건</i>` : ''}</td></tr>`;
       if (!isOpen) return head;
       const lim = dayLimit.get(g.date) || PAGE;
       return head + g.rows.slice(0, lim).map((r) => {
@@ -1796,16 +1965,23 @@
         ${mSum(`<b>${esc(r.profile?.name)}</b><span class="ms-sub">${esc(r.branch?.name || '미지정')}${r.home_branch_id && r.home_branch_id !== r.branch_id ? ' · 지원' : ''}</span>`,
           `${hm(r.clock_in)} ~ ${r.clock_out ? hm(r.clock_out) : '<span class="tag-open">미퇴근</span>'}${r.clock_out ? ` · <b>${fmtDur(workMs(r))}</b>` : ''}${extra >= UNAPPROVED_SHOW_MS ? ` <span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}`,
           canEdit ? `<button class="btn small" data-edit="${r.id}">수정</button>` : '')}
-      </tr>`;
-      }).join('') + moreRow(`d:${g.date}`, Math.min(lim, g.rows.length), g.rows.length, 9, '명');
+      </tr>${fixByAtt.has(r.id) ? fixReqRow(fixByAtt.get(r.id)) : ''}`;
+      }).join('') + moreRow(`d:${g.date}`, Math.min(lim, g.rows.length), g.rows.length, 9, '명') + g.adds.map(fixReqRow).join('');
     }).join('');
     const total = data.reduce((s, r) => s + workMs(r), 0);
     const open = data.filter((r) => !r.clock_out).length;
-    kpiFill('admin-records', [['총 근무시간', fmtDur(total), 'main'], ['기간', `${groups.length}일`], ['출근 기록', `${data.length.toLocaleString()}건`], ['미퇴근', `${open}건`, open ? 'warn' : '']]);
+    kpiFill('admin-records', [['총 근무시간', fmtDur(total), 'main'], ['기간', `${groups.length}일`], ['출근 기록', `${data.length.toLocaleString()}건`], ['미퇴근', `${open}건`, open ? 'warn' : ''],
+      ['수정 요청', `${nFix}건`, `fixk${nFix ? ' has' : ''}${dailyFixOnly ? ' on' : ''}`]]);
     $('admin-summary').textContent = `${groups.length}일 · ${data.length.toLocaleString()}건 · 총 근무시간 ${fmtDur(total)}(정규+승인 초과)${open ? ` · 미퇴근 ${open}건` : ''}`;
   }
   // 날짜 줄 누르면 펼침/접기, 날짜 안 [더 보기]
-  $('admin-records').addEventListener('click', (e) => {
+  $('admin-records').addEventListener('click', async (e) => {
+    const fb = e.target.closest('[data-fixrv-ok], [data-fixrv-no]');
+    if (fb) { // 기록 수정 요청 승인·반려 → 기록에 반영된 내용으로 다시 조회
+      const id = fb.dataset.fixrvOk || fb.dataset.fixrvNo;
+      if (await reviewFix(dailyFix.find((f) => String(f.id) === id), !!fb.dataset.fixrvOk)) loadDaily(true);
+      return;
+    }
     const more = e.target.closest('[data-more], [data-more-all]');
     if (more) {
       const date = (more.dataset.more || more.dataset.moreAll).slice(2);
@@ -1816,6 +1992,13 @@
     if (!head) return;
     const d = head.dataset.day;
     if (dayOpen.has(d)) dayOpen.delete(d); else dayOpen.add(d);
+    renderDaily();
+  });
+  // '수정 요청' 숫자 카드: 누르면 요청 있는 기록만 / 다시 누르면 전체
+  document.addEventListener('click', (e) => {
+    const k = e.target.closest('#kpi-admin-records .kpi.fixk.has, #kpi-admin-records .kpi.fixk.on');
+    if (!k) return;
+    dailyFixOnly = !dailyFixOnly;
     renderDaily();
   });
   $('d-open-all').addEventListener('click', () => { dayOpen = new Set(dayGroups.map((g) => g.date)); renderDaily(); });
@@ -1910,18 +2093,18 @@
   async function exportAttendance(prefix, btn) {
     const from = $(`${prefix}-from`).value;
     const to = $(`${prefix}-to`).value;
-    if (!from || !to || from > to) return alert('시작일과 종료일을 선택하세요.');
+    if (!from || !to || from > to) return uiAlert('시작일과 종료일을 선택하세요.');
     const dates = [];
-    for (let d = from; d <= to; d = shiftDate(d, 1)) { dates.push(d); if (dates.length > 62) return alert('엑셀은 한 번에 62일까지 만들 수 있습니다. 기간을 줄여 주세요.'); }
+    for (let d = from; d <= to; d = shiftDate(d, 1)) { dates.push(d); if (dates.length > 62) return uiAlert('엑셀은 한 번에 62일까지 만들 수 있습니다. 기간을 줄여 주세요.'); }
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = '만드는 중...';
     let att; let otRes;
     try {
       await loadXlsx();
       [att, otRes] = await Promise.all([fetchRecords(prefix), fetchApprovedOt(prefix), loadSpecialHours()]);
-    } catch (e) { alert(e.message); return; }
+    } catch (e) { uiAlert(e.message); return; }
     finally { btn.disabled = false; btn.textContent = label; }
-    if (att.error || otRes.error) return alert(errMsg(att.error || otRes.error));
+    if (att.error || otRes.error) return uiAlert(errMsg(att.error || otRes.error));
     const rows = att.data.filter((r) => jobHit(prefix, recJob(r)));
     const otReqs = otRes.data;
     const X = window.XLSX;
@@ -1935,7 +2118,7 @@
       if (!people.has(r.user_id)) people.set(r.user_id, staff.find((s) => s.id === r.user_id) || { id: r.user_id, name: r.profile?.name || '(알 수 없음)', branch_id: r.branch_id });
     });
     const list = [...people.values()].filter((p) => nameHit(prefix, p.name)).sort((a, b) => branchName(a.branch_id).localeCompare(branchName(b.branch_id), 'ko') || a.name.localeCompare(b.name, 'ko'));
-    if (!list.length) return alert('해당 직원이 없습니다. 조건을 확인하고 [조회]를 누르세요.');
+    if (!list.length) return uiAlert('해당 직원이 없습니다. 조건을 확인하고 [조회]를 누르세요.');
     const rec = new Map(rows.map((r) => [`${r.user_id}|${r.work_date}`, r]));
     const otOf = (r) => (r && r.clock_out ? approvedOtMsForRow(r, otReqs) : 0);
 
@@ -2051,7 +2234,7 @@
 
   function openEdit(row) {
     editingId = row ? row.id : null;
-    $('edit-title').textContent = row ? `기록 수정 - ${row.profile?.name || ''}` : '기록 추가';
+    $('edit-title').textContent = row ? `출퇴근 기록 수정 -${row.profile?.name || ''}` : '기록 추가';
     $('edit-user-wrap').hidden = !!row;
     $('edit-delete').hidden = !row;
     $('edit-in').value = row ? toInput(row.clock_in) : `${ymd(new Date())}T09:00`;
@@ -2083,7 +2266,7 @@
   });
 
   $('edit-delete').addEventListener('click', async () => {
-    if (!editingId || !confirm('이 기록을 삭제하시겠습니까? 되돌릴 수 없습니다.')) return;
+    if (!editingId || !await uiConfirm('이 기록을 삭제하시겠습니까? 되돌릴 수 없습니다.')) return;
     const { error } = await sb.from('attendance').delete().eq('id', editingId);
     if (error) return showError($('edit-error'), errMsg(error));
     $('edit-dialog').close();
@@ -2199,18 +2382,18 @@
     let approve;
     let note;
     if (e.target.matches('[data-ot-approve]')) {
-      note = prompt(`${q.profile?.name}님의 초과근무(${dateLabel(q.work_date)} ${otTimeLabel(q)})를 승인합니다.\n메모(선택):`, '');
+      note = await uiPrompt(`${q.profile?.name}님의 초과근무를 승인할까요?\n${dateLabel(q.work_date)} ${otTimeLabel(q)}`, '', '메모 (선택)');
       if (note === null) return;
       approve = true;
     } else if (e.target.matches('[data-ot-reject]')) {
-      note = prompt(`${q.profile?.name}님의 초과근무(${dateLabel(q.work_date)} ${otTimeLabel(q)})를 반려합니다.\n반려 사유(필수):`, '');
+      note = await uiPrompt(`${q.profile?.name}님의 초과근무를 반려할까요?\n${dateLabel(q.work_date)} ${otTimeLabel(q)}`, '', '반려 사유 (필수)');
       if (note === null) return;
-      if (!note.trim()) return alert('반려 사유를 입력하세요.');
+      if (!note.trim()) return uiAlert('반려 사유를 입력하세요.');
       approve = false;
     } else return;
     tr.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     const { error } = await sb.rpc('review_overtime', { p_id: q.id, p_approve: approve, p_note: note.trim() || null });
-    if (error) { alert(errMsg(error)); tr.querySelectorAll('button').forEach((b) => { b.disabled = false; }); return; }
+    if (error) { uiAlert(errMsg(error)); tr.querySelectorAll('button').forEach((b) => { b.disabled = false; }); return; }
     // 조용히 갱신: 펼쳐 둔 목록(더 보기)·날짜 접기 상태를 유지
     loadOvertimeAdmin(true);
     loadPersonal(true);
@@ -2222,7 +2405,7 @@
   });
 
   $('ot-csv-btn').addEventListener('click', () => {
-    if (!otRows.length) return alert('다운로드할 내용이 없습니다. 먼저 조회하세요.');
+    if (!otRows.length) return uiAlert('다운로드할 내용이 없습니다. 먼저 조회하세요.');
     const mins = (ms) => Math.floor(ms / 60000);
     const lines = [['근무일', '점포', '이름', '시작', '종료', '신청 시간(분)', '구분', '사유', '실제 출근', '실제 퇴근', '인정 시간(분)', '상태', '처리자', '처리일시', '메모']];
     otRows.slice().reverse().forEach((q) => {
@@ -2347,21 +2530,21 @@
   });
   async function forceLogout(ids, label) {
     const { data, error } = await sb.rpc('force_logout', { p_user_ids: ids });
-    if (error) return alert(errMsg(error));
-    alert(`${label}\n로그인 ${data}건을 끊었습니다. 해당 기기는 1분 안에 로그인 화면으로 바뀌고, 출근·퇴근은 바로 막힙니다.`);
+    if (error) return uiAlert(errMsg(error));
+    uiAlert(`${label}\n로그인 ${data}건을 끊었습니다. 해당 기기는 1분 안에 로그인 화면으로 바뀌고, 출근·퇴근은 바로 막힙니다.`);
     staffChecked.clear();
     await loadSessions();
     renderStaff();
   }
-  $('s-logout-sel').addEventListener('click', () => {
+  $('s-logout-sel').addEventListener('click', async () => {
     const names = staff.filter((s) => staffChecked.has(s.id)).map((s) => s.name);
     if (!names.length) return;
     const shown = names.length > 10 ? `${names.slice(0, 10).join(', ')} 외 ${names.length - 10}명` : names.join(', ');
-    if (!confirm(`선택한 ${names.length}명을 모든 기기에서 로그아웃시킵니다.\n(${shown})\n\n계속할까요?`)) return;
+    if (!await uiConfirm(`선택한 ${names.length}명을 모든 기기에서 로그아웃시킵니다.\n(${shown})\n\n계속할까요?`)) return;
     forceLogout([...staffChecked], `${names.length}명을 로그아웃시켰습니다.`);
   });
-  $('s-logout-all').addEventListener('click', () => {
-    if (!confirm('본인을 뺀 모든 직원을 모든 기기에서 로그아웃시킵니다.\n직원들은 다시 로그인해야 합니다.\n\n계속할까요?')) return;
+  $('s-logout-all').addEventListener('click', async () => {
+    if (!await uiConfirm('본인을 뺀 모든 직원을 모든 기기에서 로그아웃시킵니다.\n직원들은 다시 로그인해야 합니다.\n\n계속할까요?')) return;
     forceLogout(null, '본인을 뺀 전체 직원을 로그아웃시켰습니다.');
   });
 
@@ -2628,7 +2811,7 @@
   drop.addEventListener('drop', (e) => {
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
-    if (!/\.(xlsx|xls|csv)$/i.test(file.name)) return alert('엑셀(.xlsx) 또는 CSV 파일만 올릴 수 있습니다.');
+    if (!/\.(xlsx|xls|csv)$/i.test(file.name)) return uiAlert('엑셀(.xlsx) 또는 CSV 파일만 올릴 수 있습니다.');
     handleBulkFile(file);
   });
   async function handleBulkFile(file) {
@@ -2643,12 +2826,12 @@
       $('bulk-preview').hidden = false;
     } catch (err) {
       bulkRows = [];
-      alert(err.message);
+      uiAlert(err.message);
     }
   }
 
-  $('bulk-clear').addEventListener('click', () => {
-    if (bulkRows.length && !bulkDone && !confirm('명단을 닫을까요? (아직 등록하지 않았습니다)')) return;
+  $('bulk-clear').addEventListener('click', async () => {
+    if (bulkRows.length && !bulkDone && !await uiConfirm('명단을 닫을까요? (아직 등록하지 않았습니다)')) return;
     bulkRows = []; bulkDone = false;
     $('bulk-preview').hidden = true;
     $('bulk-file-name').textContent = '';
@@ -2658,7 +2841,7 @@
     const todo = bulkRows.filter((r) => r.status === 'ready');
     if (!todo.length) return;
     const bad = bulkRows.length - todo.length;
-    if (!confirm(`${todo.length}명을 등록합니다.${bad ? `\n(오류 ${bad}명은 제외)` : ''}\n계속할까요?`)) return;
+    if (!await uiConfirm(`${todo.length}명을 등록합니다.${bad ? `\n(오류 ${bad}명은 제외)` : ''}\n계속할까요?`)) return;
     showBusy('직원 등록 중', '');
     $('busy-text').dataset.retry = '1';
     const CHUNK = 50;
@@ -2721,7 +2904,7 @@
       showError($('reset-error'), '');
       $('reset-dialog').showModal();
     } else if (e.target.matches('[data-delete]')) {
-      const typed = prompt(
+      const typed = await uiPrompt(
         `${s.name} 계정을 삭제합니다.\n\n` +
         '- 로그인 계정은 완전히 삭제되어 되돌릴 수 없습니다.\n' +
         '- 이름과 근태 기록은 "퇴사" 상태로 보존됩니다.\n' +
@@ -2729,15 +2912,15 @@
         `계속하려면 직원 이름 "${s.name}"을(를) 정확히 입력하세요.`,
       );
       if (typed === null) return;
-      if (typed.trim() !== s.name) return alert('이름이 일치하지 않아 삭제하지 않았습니다.');
+      if (typed.trim() !== s.name) return uiAlert('이름이 일치하지 않아 삭제하지 않았습니다.');
       e.target.disabled = true;
       try {
         await staffApi({ action: 'delete', user_id: s.id });
         await Promise.all([loadStaff(), loadAuthStatus()]);
         renderStaff();
-        alert(`${s.name} 계정을 삭제했습니다. 근태 기록은 보존되며 관리자 메뉴의 [퇴사자 관리]에서 볼 수 있습니다.`);
+        uiAlert(`${s.name} 계정을 삭제했습니다. 근태 기록은 보존되며 관리자 메뉴의 [퇴사자 관리]에서 볼 수 있습니다.`);
       } catch (err) {
-        alert(err.message);
+        uiAlert(err.message);
         e.target.disabled = false;
       }
     } else if (e.target.matches('[data-toggle]')) {
@@ -2745,14 +2928,14 @@
       const q = turnOn
         ? `${s.name} 계정을 다시 사용하도록 하시겠습니까?`
         : `${s.name} 계정을 비활성화하시겠습니까?\n로그인이 막히고, 근태 기록은 그대로 보존됩니다.`;
-      if (!confirm(q)) return;
+      if (!await uiConfirm(q)) return;
       e.target.disabled = true;
       try {
         await staffApi({ action: 'set_active', user_id: s.id, active: turnOn });
         await loadAuthStatus();
         renderStaff();
       } catch (err) {
-        alert(err.message);
+        uiAlert(err.message);
         e.target.disabled = false;
       }
     }
@@ -2765,7 +2948,7 @@
     try {
       await staffApi({ action: 'reset_password', user_id: resetTarget.id, password: $('reset-pw').value });
       $('reset-dialog').close();
-      alert(`${resetTarget.name}님의 비밀번호를 초기화했습니다.`);
+      uiAlert(`${resetTarget.name}님의 비밀번호를 초기화했습니다.`);
     } catch (err) {
       showError($('reset-error'), err.message);
     } finally {
@@ -2896,7 +3079,7 @@
     $('purge-dialog').close();
     await Promise.all([loadStaff(), loadRetiredSummary()]);
     renderRetired();
-    alert(`${data.name}님의 정보와 기록(출퇴근 ${data.attendance}건, 초과근무 ${data.overtime}건)을 영구 삭제했습니다.`);
+    uiAlert(`${data.name}님의 정보와 기록(출퇴근 ${data.attendance}건, 초과근무 ${data.overtime}건)을 영구 삭제했습니다.`);
   });
 
   $('retired-list').addEventListener('click', (e) => {
@@ -2916,23 +3099,23 @@
     if (!e.target.matches('[data-save]')) return;
     const tr = e.target.closest('tr');
     const name = tr.querySelector('[data-field="name"]').value.trim();
-    if (!name) return alert('이름을 입력하세요.');
+    if (!name) return uiAlert('이름을 입력하세요.');
     const bv = tr.querySelector('[data-field="branch_id"]').value;
     const update = { name, branch_id: bv ? Number(bv) : null, hire_date: tr.querySelector('[data-field="hire_date"]').value || null };
     const jf = tr.querySelector('[data-field="job_group_id"]'); // 매니저 계정은 분류 칸 없음
     if (FEATURE_JOB_GROUPS && jf) update.job_group_id = jf.value ? Number(jf.value) : null;
     if (tr.dataset.id !== me.id) {
       Object.assign(update, roleFlags(tr.querySelector('[data-field="role"]').value));
-      if (update.is_branch_manager && !update.branch_id) return alert('슈퍼바이저는 소속 점포가 있어야 합니다. 소속 점포를 먼저 선택하세요.');
+      if (update.is_branch_manager && !update.branch_id) return uiAlert('슈퍼바이저는 소속 점포가 있어야 합니다. 소속 점포를 먼저 선택하세요.');
     }
     e.target.disabled = true;
     const { error } = await sb.from('profiles').update(update).eq('id', tr.dataset.id);
     e.target.disabled = false;
-    if (error) return alert(errMsg(error));
+    if (error) return uiAlert(errMsg(error));
     e.target.textContent = '저장됨';
     setTimeout(() => { e.target.textContent = '저장'; }, 1500);
     if (update.is_region_manager && !mgrBranches.get(tr.dataset.id)?.size) {
-      alert(`${name}님을 권역 매니저로 바꿨습니다.\n권한 칸의 [담당 점포 0곳] 버튼을 눌러 담당 점포를 지정해 주세요.`);
+      uiAlert(`${name}님을 권역 매니저로 바꿨습니다.\n권한 칸의 [담당 점포 0곳] 버튼을 눌러 담당 점포를 지정해 주세요.`);
     }
     if (tr.dataset.id === me.id) {
       me.name = name;
@@ -3134,7 +3317,7 @@
     $('map-info').className = 'muted small';
     $('map-info').textContent = '지도를 불러오는 중...';
     $('map-dialog').showModal();
-    try { await ensurePickMap(); } catch (err) { $('map-dialog').close(); return alert(err.message); }
+    try { await ensurePickMap(); } catch (err) { $('map-dialog').close(); return uiAlert(err.message); }
     $('map-info').textContent = '지도에서 점포 건물을 클릭하세요. 핀은 끌어서 옮길 수 있습니다.';
     mp.clear();
     mp.resize();
@@ -3235,9 +3418,9 @@
   });
   async function deleteSpecial(id) {
     const h = [...specialHours.values()].find((x) => x.id === id);
-    if (!h || !confirm(`${branchName(h.branch_id)} ${dateLabel(h.work_date)}의 단축근무일(${tmLabel(h.work_start)}~${tmLabel(h.work_end)})을 삭제할까요?\n삭제하면 그날은 평소 근무시간으로 계산됩니다.`)) return;
+    if (!h || !await uiConfirm(`${branchName(h.branch_id)} ${dateLabel(h.work_date)}의 단축근무일(${tmLabel(h.work_start)}~${tmLabel(h.work_end)})을 삭제할까요?\n삭제하면 그날은 평소 근무시간으로 계산됩니다.`)) return;
     const { error } = await sb.from('branch_special_hours').delete().eq('id', id);
-    if (error) return alert(errMsg(error));
+    if (error) return uiAlert(errMsg(error));
     await loadSpecialHours();
     renderBranches();
   }
@@ -3374,7 +3557,7 @@
     const name = $('branch-name').value.trim();
     if (!name) return;
     const { error } = await sb.from('branches').insert({ name });
-    if (error) return alert(errMsg(error));
+    if (error) return uiAlert(errMsg(error));
     $('branch-name').value = '';
     await loadBranches();
     renderBranches();
@@ -3392,15 +3575,15 @@
     if (e.target.matches('[data-sh-del]')) return deleteSpecial(Number(e.target.dataset.shDel));
     if (e.target.matches('[data-bsave]')) {
       const name = tr.querySelector('[data-field="name"]').value.trim();
-      if (!name) return alert('점포 이름을 입력하세요.');
+      if (!name) return uiAlert('점포 이름을 입력하세요.');
       let loc;
-      try { loc = parseCoords(tr.querySelector('[data-field="coords"]').value); } catch (err) { return alert(err.message); }
+      try { loc = parseCoords(tr.querySelector('[data-field="coords"]').value); } catch (err) { return uiAlert(err.message); }
       const radius = Number(tr.querySelector('[data-field="radius_m"]').value);
-      if (!Number.isInteger(radius) || radius < 30 || radius > 2000) return alert('허용 반경은 30~2000m 사이의 정수로 입력하세요.');
+      if (!Number.isInteger(radius) || radius < 30 || radius > 2000) return uiAlert('허용 반경은 30~2000m 사이의 정수로 입력하세요.');
       const workStart = tr.querySelector('[data-field="work_start"]').value;
       const workEnd = tr.querySelector('[data-field="work_end"]').value;
-      if (!workStart || !workEnd) return alert('정규 출근·퇴근 시간을 입력하세요.');
-      if (workEnd <= workStart) return alert('정규 퇴근시간은 출근시간보다 늦어야 합니다.');
+      if (!workStart || !workEnd) return uiAlert('정규 출근·퇴근 시간을 입력하세요.');
+      if (workEnd <= workStart) return uiAlert('정규 퇴근시간은 출근시간보다 늦어야 합니다.');
       const update = {
         name,
         is_active: tr.querySelector('[data-field="is_active"]').checked,
@@ -3414,7 +3597,7 @@
       e.target.disabled = true;
       const { error } = await sb.from('branches').update(update).eq('id', id);
       e.target.disabled = false;
-      if (error) return alert(errMsg(error));
+      if (error) return uiAlert(errMsg(error));
       await loadBranches();
       renderBranches();
       if (me.branch_id === id) {
@@ -3426,7 +3609,7 @@
       // 주소 → 좌표 (카카오 주소 검색, 안 되면 OpenStreetMap). 저장은 [저장]을 눌러야 반영
       const addr = tr.querySelector('[data-field="address"]').value.trim();
       const note = tr.querySelector('[data-field="note"]');
-      if (!addr) return alert('주소를 입력하세요.');
+      if (!addr) return uiAlert('주소를 입력하세요.');
       e.target.disabled = true;
       note.className = 'loc-note'; note.textContent = '주소를 찾는 중...';
       try {
@@ -3455,9 +3638,9 @@
     } else if (e.target.matches('[data-bpick]')) {
       openMapPicker(tr);
     } else if (e.target.matches('[data-bdel]')) {
-      if (!confirm(`'${branchName(id)}' 점포를 삭제하시겠습니까?`)) return;
+      if (!await uiConfirm(`'${branchName(id)}' 점포를 삭제하시겠습니까?`)) return;
       const { error } = await sb.from('branches').delete().eq('id', id);
-      if (error) return alert(errMsg(error));
+      if (error) return uiAlert(errMsg(error));
       await loadBranches();
       renderBranches();
     }

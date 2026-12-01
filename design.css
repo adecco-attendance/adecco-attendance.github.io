@@ -1022,3 +1022,55 @@ html.tK body.dlayout #app-view .table-wrap { max-width: 100%; overflow-x: auto; 
 html.tK body.dlayout #app-view .filters > label.grow:has(#r-search) { flex: 0 1 240px !important; }
 /* 로고·회사명 누르면 홈 (2026-12-01) */
 #nbrand, #dnav .dlogo, #dnav .dhead b { cursor: pointer; }
+/* ===== 출퇴근 기록 수정 요청 (2026-12-01) ===== */
+.card-head .head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fixlist { background: #f6f7f9; border-radius: 16px; padding: 12px 14px; margin: 0 0 14px; display: grid; gap: 8px; }
+.fixlist-h { font-size: 13.5px; color: #333; }
+.fixrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; color: #333; }
+.fixrow > span:first-child { flex: 1 1 260px; }
+.fixrow small { flex-basis: 100%; color: #e5303f; }
+.hkind { font-style: normal; font-size: 11px; font-weight: 800; border-radius: 999px; padding: 2px 8px; margin-right: 6px; vertical-align: 1px; }
+.hkind.ot { background: #ebe4ff; color: #5a3be0; }
+.hkind.fix { background: #d4f3ff; color: #00739e; }
+.h-ot .hlist { max-height: 430px; overflow-y: auto; }
+#fix-old[hidden] { display: none; }.hkind { white-space: nowrap; } .h-ot .hot-i > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 홈 '기록 수정 요청' 칸 (초과근무 승인 대기와 따로, 2026-12-01) */
+.hgrid > .h-me { grid-column: span 4; } .hgrid > .h-ot, .hgrid > .h-fix { grid-column: span 4; } .hgrid > .h-notice { grid-column: span 12; }
+.hgrid.no-me > .h-ot, .hgrid.no-me > .h-fix, .hgrid.no-me > .h-notice { grid-column: span 4; }
+.hic-fix { background-color: #e6f7f0; }
+html.tY .hic-fix::before { content: '✏️'; }
+@media (max-width: 900px) { .h-fix { order: 5; } .h-notice { order: 6; } }
+/* 일자별 근무현황: 기록 수정 요청 줄 */
+#admin-records tr.fix-req td { background: #f0faff !important; border-bottom: 1px solid #d4f3ff; padding: 10px 12px; }
+.fixreq { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; font-size: 13.5px; }
+.fixreq .fixreq-t { flex: 1 1 240px; color: #333; }
+.fixreq .fixreq-b { display: flex; gap: 6px; margin-left: auto; }
+tr.day-head .hkind { margin-left: 8px; }
+#kpi-admin-records .kpi.fixk.has { cursor: pointer; }
+#kpi-admin-records .kpi.fixk.has b { color: #00739e !important; }
+#kpi-admin-records .kpi.fixk.on { outline: 3px solid #111; outline-offset: -3px; }
+@media (max-width: 600px) { table.stack tr.fix-req > td { display: block; } table.stack tr.fix-req > td::before { content: none !important; } }@media (max-width: 600px) { table.stack tr.fix-req > td { text-align: left !important; } .fixreq .fixreq-t { flex-basis: 100%; } }
+/* ===== 팝업 창(dialog)도 카카오 감성 디자인에 맞춤 (2026-12-01) ===== */
+html.tY dialog { border-radius: 28px !important; box-shadow: 0 24px 60px rgba(0,0,0,.22) !important; border: 0 !important; }
+html.tY dialog::backdrop { background: rgba(17,17,17,.45); backdrop-filter: blur(2px); }
+html.tY .dialog-body { padding: 28px 26px 24px !important; gap: 14px !important; font-family: inherit; }
+html.tY .dialog-body h3 { margin: 0 0 4px; font-size: 22px; font-weight: 800; letter-spacing: -0.03em; color: #111; }
+html.tY .dialog-body label { display: grid; gap: 6px; font-size: 13px; font-weight: 700; color: #555; }
+html.tY .dialog-body input:not([type="checkbox"]):not([type="radio"]), html.tY .dialog-body select, html.tY .dialog-body textarea {
+  font-family: inherit; font-size: 15px; height: 46px; border: 0 !important; border-radius: 14px !important; background: #f3f3f3 !important; padding: 0 14px; box-sizing: border-box; width: 100%; }
+html.tY .dialog-body textarea { height: auto; min-height: 120px; padding: 12px 14px; }
+html.tY .dialog-body input:focus, html.tY .dialog-body select:focus, html.tY .dialog-body textarea:focus { outline: 0; background: #fff !important; box-shadow: 0 0 0 2px #111 !important; }
+html.tY .dialog-body .muted { color: #777 !important; }
+html.tY .dialog-actions { gap: 8px !important; margin-top: 8px !important; }
+html.tY .dialog-body .btn { font-family: inherit; height: 46px; padding: 0 20px; border-radius: 999px !important; font-size: 15px; font-weight: 800; border: 0 !important; background: #eee; color: #333; }
+html.tY .dialog-body .btn:hover:not(:disabled) { background: #e2e2e2; }
+html.tY .dialog-body .btn.primary { background: #111 !important; color: #fff !important; }
+html.tY .dialog-body .btn.primary:hover:not(:disabled) { background: #000 !important; }
+html.tY .dialog-body .btn.danger { background: #ffe9eb !important; color: #e5303f !important; }
+html.tY .dialog-body .btn.small { height: 36px; padding: 0 14px; font-size: 13px; }
+html.tY .dialog-body .error { border-radius: 12px; }
+/* 알림·확인·입력 창 */
+.ui-dialog { width: min(400px, calc(100vw - 32px)); }
+.ui-msg { margin: 0; white-space: pre-line; font-size: 15.5px; line-height: 1.55; color: #222; font-weight: 600; word-break: keep-all; }.ui-msg::first-line { font-size: 17px; font-weight: 800; color: #111; }
+.ui-label { margin: 2px 0 -6px; font-size: 13px; font-weight: 700; color: #555; }
+.ui-label[hidden] { display: none; }

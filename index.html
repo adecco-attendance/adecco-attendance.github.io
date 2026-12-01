@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="style.css">
   <!-- 화면 디자인 (2026-11-23, 시안 D): 글꼴 Pretendard + 사이드바 레이아웃. 되돌리려면 아래 두 줄과 design.js 줄을 지우면 됨 -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="design.css?v=20261201a">
+  <link rel="stylesheet" href="design.css?v=20261201g">
 </head>
 <body>
   <div id="config-warning" class="banner" hidden>
@@ -99,6 +99,10 @@
         <div class="hcard h-ot" data-go="admin:overtime">
           <h3><span class="hic hic-ot"></span>초과근무 승인 대기<b id="h-ot-n" class="hcount"></b><span class="hgo">›</span></h3>
           <div id="h-ot-list" class="hlist"></div>
+        </div>
+        <div class="hcard h-fix" id="h-fix-card" data-go="admin:daily">
+          <h3><span class="hic hic-fix"></span>근태 수정 요청<b id="h-fix-n" class="hcount"></b><span class="hgo">›</span></h3>
+          <div id="h-fix-list" class="hlist"></div>
         </div>
         <div class="hcard h-notice" data-go="notice">
           <h3><span class="hic hic-notice"></span>공지사항<span class="hgo">›</span></h3>
@@ -199,11 +203,12 @@
       <div class="card">
         <div class="card-head">
           <h2>내 근무 기록</h2>
-          <input type="month" id="my-month">
+          <span class="head-actions"><button type="button" class="btn small" id="fix-add-btn">+ 출퇴근 누락 신청</button><input type="month" id="my-month"></span>
         </div>
+        <div id="my-fix" class="fixlist" hidden></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>날짜</th><th>출근</th><th>퇴근</th><th>정규 근무</th><th>초과근무(승인)</th><th>비고</th></tr></thead>
+            <thead><tr><th>날짜</th><th>출근</th><th>퇴근</th><th>정규 근무</th><th>초과근무(승인)</th><th>비고</th><th></th></tr></thead>
             <tbody id="my-records"></tbody>
           </table>
         </div>
@@ -530,7 +535,7 @@
   <!-- 기록 수정 다이얼로그 -->
   <dialog id="edit-dialog">
     <form id="edit-form" method="dialog" class="dialog-body">
-      <h3 id="edit-title">기록 수정</h3>
+      <h3 id="edit-title">출퇴근 기록 수정</h3>
       <label id="edit-user-wrap">직원 <select id="edit-user"></select></label>
       <label>출근 <input type="datetime-local" id="edit-in" required></label>
       <label>퇴근 <input type="datetime-local" id="edit-out"></label>
@@ -616,6 +621,41 @@
     </form>
   </dialog>
 
+  <!-- 알림·확인·입력 창 (브라우저 기본 알림창 대신, app.js uiAlert/uiConfirm/uiPrompt) -->
+  <dialog id="ui-dialog" class="ui-dialog">
+    <form id="ui-form" class="dialog-body">
+      <p id="ui-msg" class="ui-msg"></p>
+      <p id="ui-label" class="ui-label" hidden></p>
+      <input type="text" id="ui-input" maxlength="300" autocomplete="off" hidden>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="ui-cancel">취소</button>
+        <button type="submit" class="btn primary" id="ui-ok">확인</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 출퇴근 기록 수정·추가 요청 (직원) -->
+  <dialog id="fix-dialog">
+    <form id="fix-form" method="dialog" class="dialog-body" autocomplete="off">
+      <h3 id="fix-title">근태 수정 요청</h3>
+      <p class="muted small" id="fix-old" style="margin:0"></p>
+      <label>날짜 <input type="date" id="fix-date" required></label>
+      <div class="sh-times">
+        <label>출근 <input type="time" id="fix-in" required></label>
+        <label>퇴근 <input type="time" id="fix-out" required></label>
+      </div>
+      <label>사유 <input type="text" id="fix-reason" maxlength="300" required placeholder="예) 퇴근 버튼을 못 눌렀습니다"></label>
+      <p class="muted small" style="margin:0">최근 7일 안의 기록만 요청할 수 있고, 승인되면 기록에 바로 반영됩니다. 퇴근이 출근보다 이르면 다음 날 퇴근으로 봅니다.</p>
+      <p id="fix-error" class="error" hidden></p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="fix-cancel">취소</button>
+        <button type="submit" class="btn primary">요청</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="sh-dialog">
     <form id="sh-form" method="dialog" class="dialog-body" autocomplete="off">
       <h3 id="sh-title">단축근무일</h3>
@@ -671,7 +711,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js"></script>
-  <script src="app.js?v=20261201a"></script>
-  <script src="design.js?v=20261201a"></script>
+  <script src="app.js?v=20261201g"></script>
+  <script src="design.js?v=20261201g"></script>
 </body>
 </html>
