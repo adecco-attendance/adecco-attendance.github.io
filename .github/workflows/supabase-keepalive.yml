@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Supabase 접속 확인
         env:
-          SUPABASE_URL: https://tjdeajvepgpsceqzentc.supabase.co
+          SUPABASE_URL: https://znoftvgrajzgmhugdwxl.supabase.co
           # anon 키는 저장소 설정 > Secrets and variables > Actions 의 SUPABASE_ANON_KEY 에 보관 (파일에 키를 직접 쓰지 않음)
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
