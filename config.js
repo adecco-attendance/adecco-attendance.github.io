@@ -4,8 +4,9 @@
 //  (anon key는 공개되어도 괜찮은 키입니다. service_role 키는 절대 넣지 마세요!)
 // =====================================================================
 window.CONFIG = {
-  SUPABASE_URL: 'https://tjdeajvepgpsceqzentc.supabase.co',
-  SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRqZGVhanZlcGdwc2NlcXplbnRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ0NjE1NjksImV4cCI6MjExMDAzNzU2OX0.9nBBvJA-se9T2Ar6Ii92RnNQ-F_aA-iIfdeDFqcR8yg',
+  // 2026-12-01 서울(ap-northeast-2) 프로젝트로 이전. 이전 뭄바이 프로젝트: tjdeajvepgpsceqzentc
+  SUPABASE_URL: 'https://znoftvgrajzgmhugdwxl.supabase.co',
+  SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inpub2Z0dmdyYWp6Z21odWdkd3hsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxMDE2MTMsImV4cCI6MjExMTY3NzYxM30.cqj5u4txmOzFFnhNYL0Z7L2XiSkVAmLvVVfJ_cL0OQY',
 
   // 직원 계정 이메일의 도메인. 로그인 시 아이디만 입력하면 뒤에 자동으로 붙습니다.
   // 예) 'mycompany.com' → 'hong' 입력 시 'hong@mycompany.com' 으로 로그인
