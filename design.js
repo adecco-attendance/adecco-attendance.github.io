@@ -83,6 +83,7 @@
     bd.addEventListener('click', close);
     nav.addEventListener('click', (e) => {
       if (e.target.closest('.dclose')) return close();
+      if (e.target.closest('.dlogo, .dhead b')) return goHome(); // 서랍 위 로고·회사명 → 홈
       const b = e.target.closest('button[data-v]'); if (!b) return;
       if (b.dataset.fold) { // 세부 메뉴가 있는 그룹 줄 → 접기/펼치기만
         if (collapsed.has(b.dataset.v)) collapsed.delete(b.dataset.v); else collapsed.add(b.dataset.v);
@@ -154,6 +155,14 @@
       return `<button type="button" data-v="${v}" class="${t.classList.contains('active') ? 'on' : ''}">${cleanText(t)}${bd ? `<i class="nbadge">${bd}</i>` : ''}</button>`;
     }).join('');
   }
+  // 로고·회사명 누르면 홈으로 (홈 탭이 없는 화면이면 아무 일 없음)
+  function goHome() {
+    const t = topTab('home');
+    if (!t || t.hidden) return;
+    document.body.classList.remove('dnav-open');
+    if (!t.classList.contains('active')) t.click();
+    window.scrollTo(0, 0);
+  }
   function setupTopNav() {
     const bar = document.querySelector('.topbar');
     if (!bar || document.getElementById('ntop')) return;
@@ -163,6 +172,7 @@
     const nav = document.createElement('nav'); nav.id = 'ntop';
     const crumb = document.getElementById('dcrumb');
     bar.insertBefore(brand, crumb); bar.insertBefore(nav, crumb);
+    brand.title = '홈으로'; brand.addEventListener('click', goHome); // 로고·회사명 누르면 홈 (2026-12-01)
     nav.addEventListener('click', (e) => {
       const b = e.target.closest('[data-v]'); if (!b) return;
       const t = topTab(b.dataset.v);

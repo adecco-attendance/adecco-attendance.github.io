@@ -1020,3 +1020,5 @@ html.tK body.dlayout #app-view .card { box-sizing: border-box; max-width: 100%; 
 html.tK body.dlayout #app-view .table-wrap { max-width: 100%; overflow-x: auto; }html.tK body.dlayout #app-view .card > h2 { font-size: 26px !important; font-weight: 800 !important; letter-spacing: -0.03em !important; color: #111 !important; margin: 0 0 16px; }
 /* 퇴사자 관리 이름 검색 칸: 화면 끝까지 늘어나지 않게 */
 html.tK body.dlayout #app-view .filters > label.grow:has(#r-search) { flex: 0 1 240px !important; }
+/* 로고·회사명 누르면 홈 (2026-12-01) */
+#nbrand, #dnav .dlogo, #dnav .dhead b { cursor: pointer; }
