@@ -2234,7 +2234,7 @@
 
   function openEdit(row) {
     editingId = row ? row.id : null;
-    $('edit-title').textContent = row ? `출퇴근 기록 수정 -${row.profile?.name || ''}` : '기록 추가';
+    $('edit-title').textContent = row ? `출퇴근 기록 수정 - ${row.profile?.name || ''}` : '출퇴근 기록 수정';
     $('edit-user-wrap').hidden = !!row;
     $('edit-delete').hidden = !row;
     $('edit-in').value = row ? toInput(row.clock_in) : `${ymd(new Date())}T09:00`;
