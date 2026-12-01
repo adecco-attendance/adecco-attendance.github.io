@@ -1074,3 +1074,21 @@ html.tY .dialog-body .error { border-radius: 12px; }
 .ui-msg { margin: 0; white-space: pre-line; font-size: 15.5px; line-height: 1.55; color: #222; font-weight: 600; word-break: keep-all; }.ui-msg::first-line { font-size: 17px; font-weight: 800; color: #111; }
 .ui-label { margin: 2px 0 -6px; font-size: 13px; font-weight: 700; color: #555; }
 .ui-label[hidden] { display: none; }
+
+/* ===== 로딩 화면도 카카오 감성 (2026-12-01): 둥근 카드 + 노랑·하늘·보라 공이 차례로 튀어 오름 (index.html .spinner 안에 <i> 3개) ===== */
+html.tY .busy-overlay { background: rgba(17,17,17,.45) !important; backdrop-filter: blur(3px); }
+html.tY .busy-box { border-radius: 28px !important; padding: 34px 26px 30px !important; gap: 12px !important; box-shadow: 0 24px 60px rgba(0,0,0,.22) !important; font-family: inherit; }
+html.tY .busy-box strong { font-size: 21px !important; font-weight: 800; letter-spacing: -0.03em; color: #111; }
+html.tY .busy-box p { font-size: 14.5px !important; color: #555 !important; }
+html.tY .busy-box #busy-sec { color: #999 !important; font-size: 13px !important; }
+/* 동그라미 회전 대신 노랑·하늘·보라 공 세 개가 차례로 튀어 오름 */
+html.tY .spinner { width: auto !important; height: 26px !important; border: 0 !important; border-radius: 0 !important; animation: none !important; display: flex !important; gap: 8px; align-items: flex-end; }
+html.tY .spinner i { width: 14px; height: 14px; border-radius: 50%; display: block; animation: kdot .9s ease-in-out infinite; }
+html.tY .spinner i:nth-child(1) { background: #ffd600; }
+html.tY .spinner i:nth-child(2) { background: #00c8ff; animation-delay: .15s; }
+html.tY .spinner i:nth-child(3) { background: #7b5cff; animation-delay: .3s; }
+@keyframes kdot { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-12px); } }
+/* 첫 화면(접속 중) */
+html.tY #loading-view { background: #fff; }
+html.tY #loading-view .spinner { height: 34px !important; gap: 10px; }
+html.tY #loading-view .spinner i { width: 18px; height: 18px; }
