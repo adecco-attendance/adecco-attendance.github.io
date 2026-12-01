@@ -402,7 +402,13 @@
       btn.disabled = false;
     }
     if (error) showError($('login-error'), errMsg(error));
+    // 아이디·비밀번호가 3번 이상 틀리면 담당 매니저 문의 안내 팝업 (2026-12-01)
+    if (!error) loginFails = 0;
+    else if (/Invalid login credentials/i.test(error.message || '') && ++loginFails >= 3) {
+      uiAlert('로그인에 실패했습니다.\n담당 매니저에게 문의해 주세요.');
+    }
   });
+  let loginFails = 0;
 
   $('logout-btn').addEventListener('click', async () => {
     // 'local': 이 기기에서만 로그아웃 (다른 기기의 로그인은 유지)
