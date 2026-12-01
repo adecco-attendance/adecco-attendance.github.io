@@ -1092,3 +1092,4 @@ html.tY .spinner i:nth-child(3) { background: #7b5cff; animation-delay: .3s; }
 html.tY #loading-view { background: #fff; }
 html.tY #loading-view .spinner { height: 34px !important; gap: 10px; }
 html.tY #loading-view .spinner i { width: 18px; height: 18px; }
+#logout-btn[hidden] { display: none !important; }

@@ -313,6 +313,7 @@
     await scopeP;
     // 관리 화면: 총괄·권역 매니저 또는 슈퍼바이저(담당 점포만)
     $('admin-tab').hidden = !(isMgr() || isManager());
+    $('logout-btn').hidden = !isMgr(); // 로그아웃 버튼: 총괄·권역 매니저만 (일반 사용자·슈퍼바이저는 숨김, 2026-12-01)
     $('home-tab').hidden = false; // 홈: 모두 (매니저류는 관리 홈, 일반 사용자는 내 근무 홈 — 2026-11-30)
     document.querySelectorAll('.hq-only').forEach((el) => { el.hidden = !isMgr(); });     // '관리자 메뉴' 탭: 총괄·권역 매니저
     document.querySelectorAll('.hq-total').forEach((el) => { el.hidden = !isHQ(); });     // 총괄 매니저만 (점포 추가 등)
