@@ -1289,10 +1289,10 @@ html.tY.tR .hhead::before { display: none !important; content: none !important; 
 html.tY.tR .hhead::before {
   content: 'Adecco' !important; display: block !important; position: absolute; right: -10px !important; left: auto !important; top: 50% !important; bottom: auto !important; margin: 0 !important;
   width: auto !important; height: auto !important; background: none !important; box-shadow: none !important; border-radius: 0 !important; animation: none !important;
-  font-size: 120px !important; font-weight: 900; letter-spacing: -0.05em; line-height: 1; color: rgba(255,255,255,.55) !important; white-space: nowrap;
+  font-size: 96px !important; font-weight: 900; letter-spacing: -0.05em; line-height: 1; color: rgba(255,255,255,.55) !important; white-space: nowrap;
   transform: translateY(-50%) rotate(-8deg) !important; pointer-events: none; z-index: 0;
 }
 html.tY.tR .hhead::before { right: 40px !important; }
-@media (max-width: 900px) { html.tY.tR .hhead::before { font-size: 60px !important; right: 16px !important; } }
+@media (max-width: 900px) { html.tY.tR .hhead::before { font-size: 54px !important; right: 16px !important; } }
 /* 로그인 화면은 PC에서도 'Adecco' 글씨 없음 (2026-12-02 사용자 요청) */
 html.tY.tR #login-view::before { display: none !important; content: none !important; animation: none !important; }
