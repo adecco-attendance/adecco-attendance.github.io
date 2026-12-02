@@ -322,7 +322,7 @@
     setUserLabel();
     // 접속 속도: 서로 기다릴 필요 없는 조회는 한꺼번에 보냄 (서버 왕복 1번 ≈ 0.2초)
     const scopeP = loadMyScope(); // 권역 매니저: 담당 점포
-    const extraP = Promise.all([loadSpecialHours(), loadSupports()]); // 단축근무일·지원 근무 (정규 근무 계산·GPS에 필요)
+    const extraP = Promise.all([loadSpecialHours(), loadSupports(), loadMySchedules()]); // 단축근무일·지원 근무 (정규 근무 계산·GPS에 필요) · 본인 근무 일정
     if (me.is_admin || me.is_region_manager || me.is_branch_manager) scopeP.then(() => loadBase()); // 관리 화면용 점포·직원 목록 (미리 시작)
     noticesP = loadNotices(); // 공지사항 (새 공지 수 표시, 홈에서도 이 결과를 씀)
     await scopeP;
@@ -332,10 +332,7 @@
     $('home-tab').hidden = false; // 홈: 모두 (매니저류는 관리 홈, 일반 사용자는 내 근무 홈 — 2026-11-30)
     document.querySelectorAll('.hq-only').forEach((el) => { el.hidden = !isMgr(); });     // '관리자 메뉴' 탭: 총괄·권역 매니저
     document.querySelectorAll('.hq-total').forEach((el) => { el.hidden = !isHQ(); });     // 총괄 매니저만 (점포 추가 등)
-    $('manager-note').hidden = !(isManager() || isRegion());
-    $('manager-note').textContent = isManager()
-      ? `${me.branch?.name || ''} 슈퍼바이저 · 담당 점포만 조회·처리할 수 있습니다 (본인 기록·초과근무는 매니저가 처리)`
-      : isRegion() ? `권역 매니저 · 담당 점포 ${myScope.size}곳만 조회·처리할 수 있습니다 (본인 기록·초과근무는 총괄 매니저가 처리)` : '';
+    $('manager-note').hidden = true; // 슈퍼바이저·권역 매니저 안내 문구는 표시하지 않음 (2026-12-02 사용자 요청)
     await extraP;
     // 총괄·권역 매니저는 출퇴근 등록 대상이 아님 → '나의 근무'(출·퇴근 등록) 탭을 숨기고 근태 관리부터 보여 줌 (위치 확인도 안 함)
     const worker = !isMgr();
@@ -645,6 +642,8 @@
     document.querySelectorAll('#admin-view [data-group]').forEach((el) => { el.hidden = el.dataset.group !== sub; });
     navRecord(); // 뒤로 가기 기록
     if (sub === 'today' || sub === 'personal' || sub === 'daily') initAdmin(); // 처음엔 전부 불러오고, 이후엔 조용히 갱신
+    if (sub === 'schedule') schOpen();       // 근무 일정
+    if (sub === 'sched-upload') suOpen();    // 근무 일정 업로드
     if (sub === 'overtime') {
       // 이미 한 번 불러왔으면 화면은 그대로 두고 조용히 갱신, 처음이면 바로 조회
       if (adminLoaded) { loadOvertimeAdmin(otLoaded); loadOtBadge(); }
@@ -1032,12 +1031,16 @@
     $('work-hours').classList.toggle('support-note', !!note);
     // 샤플형: 인사말 + 오늘 스케줄 카드 (근무 시간 · 점포)
     if ($('dgreet')) $('dgreet').textContent = me?.name ? `${me.name}님, 반가워요!` : '';
+    // 근무 일정이 등록돼 있으면 그 일정을 보여 줌 (2026-12-02)
+    const sc = mySched.get(today);
     if ($('sched-line')) {
-      $('sched-pill').textContent = b?.support ? '지원 근무' : hrs.special ? '단축근무일' : '근무';
-      $('sched-line').textContent = b?.name ? `근무 ${ws && we ? `${ws}~${we} ` : ''}(${b.name})` : '소속 점포가 없습니다.';
+      $('sched-pill').textContent = sc ? (b?.support ? `${sc.shift_name} · 지원` : sc.shift_name) : b?.support ? '지원 근무' : hrs.special ? '단축근무일' : '근무';
+      $('sched-line').textContent = !b?.name ? '소속 점포가 없습니다.'
+        : sc ? (sc.is_off ? `오늘은 휴무입니다 (${b.name})` : `${sc.shift_name} ${tmLabel(sc.start_time)}~${tmLabel(sc.end_time)} (${b.name})`)
+          : `근무 ${ws && we ? `${ws}~${we} ` : ''}(${b.name})`;
     }
     $('ot-date').value = today;
-    $('ot-start').value = we || '18:00';
+    $('ot-start').value = (sc && !sc.is_off ? tmLabel(sc.end_time) : '') || we || '18:00';
     const [h, m] = ($('ot-start').value).split(':').map(Number);
     $('ot-end').value = `${String((h + 2) % 24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     // 홈 '내 초과근무' 칸의 신청 양식도 같은 기본값
@@ -1714,6 +1717,7 @@
       sb.from('attendance').select('*, branch:branches!attendance_branch_id_fkey(name, work_start, work_end)').eq('user_id', me.id)
         .gte('work_date', shiftDate(days[0], -1)).lte('work_date', days[6]).order('clock_in'),
       sb.from('overtime_requests').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(50),
+      homeOnce ? loadMySchedules() : null, // 근무 일정 (접속할 때 받은 것이 있으면 그대로)
     ]);
     if (seq !== homeSeq) return;
     const recs = att.data || [];
@@ -1730,7 +1734,9 @@
       const mine = recs.filter((r) => r.work_date === d);
       if (mine.length) n += 1;
       mine.forEach((r) => { reg += regularMs(r); });
+      const sc = mySched.get(d);
       const items = [
+        ...(sc ? [`<span class="hchip sch ${schCls(sc)}"><b>${esc(sc.shift_name)}</b>${sc.is_off ? '' : `<span>${shortTm(sc.start_time)}~${shortTm(sc.end_time)}시</span>`}</span>`] : []),
         ...mine.map((r) => `<span class="hchip work"><b>${hm(r.clock_in)}~${r.clock_out ? hm(r.clock_out) : ''}</b></span>`),
         ...(h.special ? [`<span class="hchip short" title="${esc(h.note || '')}"><b>단축</b><span>${shortTm(h.start)}~${shortTm(h.end)}시</span></span>`] : []),
         ...(db?.support ? [`<span class="hchip sup"><b>지원</b><span>${esc(db.name)}</span></span>`] : []),
@@ -3667,6 +3673,590 @@
       renderBranches();
     }
   });
+
+  // ---------------------------------------------------------------
+  //  근무 일정 (2026-12-02)
+  //   총괄·권역 매니저: 담당 점포 근무표 수정(칸·일자별 달력·지난주 복사·엑셀 업로드), 정상·지각·조퇴·결근 표시
+  //   슈퍼바이저: 소속 점포 근무표 보기만 (출근 결과·출근 시각·숫자 카드 없음) / 일반 사용자: 홈·나의 근무에서 본인 일정
+  //   저장은 RPC set_schedules (DB 23절). 변경 요청 기능은 없음 (사용자 결정)
+  // ---------------------------------------------------------------
+  let shiftTypes = [];
+  const WD7 = ['월', '화', '수', '목', '금', '토', '일'];
+  const schCanEdit = () => isMgr();
+  const mondayOf = (d) => shiftDate(d, -((new Date(`${d}T12:00:00+09:00`).getUTCDay() + 6) % 7));
+  const wdIdx = (d) => (new Date(`${d}T12:00:00+09:00`).getUTCDay() + 6) % 7;
+  async function loadShiftTypes() {
+    const { data, error } = await sb.from('shift_types').select('*').order('sort').order('id');
+    if (!error) shiftTypes = data || [];
+  }
+  const typeOf = (name) => shiftTypes.find((t) => t.name === name) || null;
+  // 근무 형태 색 (목록 순서대로 6가지, 휴무는 회색)
+  const schCls = (s) => {
+    if (!s) return '';
+    if (s.is_off) return 'sk-off';
+    const i = shiftTypes.findIndex((t) => t.name === s.shift_name && !t.is_off);
+    return i < 0 ? 'sk-x' : `sk${i % 6}`;
+  };
+  const schTime = (s) => (s && !s.is_off ? `${tmLabel(s.start_time)}–${tmLabel(s.end_time)}` : '');
+  const schHours = (s) => (s && !s.is_off && s.start_time && s.end_time ? (kstAt('2000-01-01', s.end_time) - kstAt('2000-01-01', s.start_time)) : 0);
+  // 출근 결과 (매니저 화면만): 정상 / 지각 N분 / 조퇴 N분 / 결근
+  function schStatus(s, rec, date) {
+    if (!s || s.is_off) return null;
+    const now = Date.now();
+    const st = kstAt(date, s.start_time);
+    const en = kstAt(date, s.end_time);
+    if (!rec) return now > en ? { k: 'abs', t: '결근' } : null;
+    const late = Math.floor((+new Date(rec.clock_in) - st) / 60000);
+    if (late >= 1) return { k: 'late', t: `지각 ${late}분` };
+    if (rec.clock_out) {
+      const early = Math.floor((en - +new Date(rec.clock_out)) / 60000);
+      return early >= 1 ? { k: 'early', t: `조퇴 ${early}분` } : { k: 'ok', t: '정상' };
+    }
+    return now >= st ? { k: 'ok', t: '정상' } : null;
+  }
+  // 저장 (1,000칸씩 나눠 보냄)
+  async function schSave(items, onProgress) {
+    const out = { saved: 0, deleted: 0, errors: [] };
+    const chunks = [];
+    for (let i = 0; i < items.length; i += 1000) chunks.push(items.slice(i, i + 1000));
+    let done = 0;
+    const run = async () => {
+      while (chunks.length) {
+        const c = chunks.shift();
+        const { data, error } = await sb.rpc('set_schedules', { p_items: c });
+        if (error) throw error;
+        out.saved += data.saved || 0; out.deleted += data.deleted || 0; out.errors.push(...(data.errors || []));
+        done += c.length; onProgress?.(done, items.length);
+      }
+    };
+    await Promise.all([run(), run(), run()]);
+    return out;
+  }
+  const schItem = (uid, date, t, start, end, note) => (t
+    ? { user_id: uid, work_date: date, shift_name: t.name, is_off: !!t.is_off, start_time: t.is_off ? null : (start || tmLabel(t.start_time)), end_time: t.is_off ? null : (end || tmLabel(t.end_time)), note: note || null }
+    : { user_id: uid, work_date: date, shift_name: '' });
+
+  // ---- 근무표 (주 단위) ----
+  let schWeek = null;
+  let schPick = 'all';
+  let schBrush = null;
+  let schData = new Map(); // `${uid}|${date}` → 일정
+  let schAtt = new Map();  // `${uid}|${date}` → 출근 기록 (매니저만)
+  let schDayI = 0;
+  let schSeq = 0;
+  const schBranches = () => (schCanEdit() ? scopeBranches().filter((b) => b.is_active) : branches.filter((b) => b.id === me.branch_id));
+  const schPeople = (ids) => staff.filter((s) => !s.deleted_at && isWorker(s) && ids.includes(s.branch_id) && isActive(s.id))
+    .sort((a, b) => (b.is_branch_manager - a.is_branch_manager) || a.name.localeCompare(b.name, 'ko'));
+  async function schOpen() {
+    document.querySelectorAll('#sub-schedule .sch-mgr').forEach((el) => { el.hidden = !schCanEdit(); });
+    if (!schWeek) { schWeek = mondayOf(ymd(new Date())); schDayI = wdIdx(ymd(new Date())); }
+    await Promise.all([loadBase(), shiftTypes.length ? null : loadShiftTypes()]);
+    schLoad();
+  }
+  async function schLoad() {
+    const seq = ++schSeq;
+    const from = schWeek; const to = shiftDate(schWeek, 6);
+    $('sch-range').textContent = `${from.replaceAll('-', '.')} (월) ~ ${to.slice(5).replace('-', '.')} (일)`;
+    const [sc, at] = await Promise.all([
+      fetchAll(() => sb.from('work_schedules').select('id, user_id, work_date, branch_id, shift_name, start_time, end_time, is_off, note')
+        .gte('work_date', from).lte('work_date', to).order('work_date').order('id')),
+      schCanEdit() ? fetchAll(() => sb.from('attendance').select('id, user_id, work_date, clock_in, clock_out')
+        .gte('work_date', from).lte('work_date', to).order('work_date').order('id')) : Promise.resolve({ data: [] }),
+    ]);
+    if (seq !== schSeq) return;
+    if (sc.error) { $('sch-grid').innerHTML = `<tbody><tr><td class="empty">${esc(errMsg(sc.error))}</td></tr></tbody>`; return; }
+    schData = new Map(sc.data.map((s) => [`${s.user_id}|${s.work_date}`, s]));
+    schAtt = new Map((at.data || []).map((a) => [`${a.user_id}|${a.work_date}`, a]));
+    schRender();
+  }
+  function schPalette(boxId, withManage) {
+    const box = $(boxId);
+    box.innerHTML = `<h4>근무 형태</h4>${shiftTypes.map((t) => `<button type="button" class="tp ${schCls({ shift_name: t.name, is_off: t.is_off })}${schBrush === t.id ? ' on' : ''}" data-tp="${t.id}">
+        <b>${esc(t.name)}</b><em>${t.is_off ? '—' : `${tmLabel(t.start_time)}–${tmLabel(t.end_time)}`}</em>${withManage ? `<i data-tp-del="${t.id}" title="삭제">✕</i>` : ''}</button>`).join('')}
+      ${withManage ? '<button type="button" class="tp add" id="sch-type-add">+ 근무 형태 추가</button>' : `<button type="button" class="tp sk-clear${schBrush === 'clear' ? ' on' : ''}" data-tp="clear"><b>지우기</b></button>`}`;
+  }
+  function schRender() {
+    const edit = schCanEdit();
+    const all = schBranches();
+    if (schPick !== 'all' && !all.some((b) => String(b.id) === schPick)) schPick = 'all';
+    const show = schPick === 'all' ? all : all.filter((b) => String(b.id) === schPick);
+    const days = [...Array(7)].map((_, i) => shiftDate(schWeek, i));
+    const today = ymd(new Date());
+    // 점포 필터 (매니저)
+    if (edit) {
+      const cnt = (bid) => schPeople([bid]).length;
+      $('sch-bf').innerHTML = `<span class="lb">점포</span><button type="button" data-bf="all" class="${schPick === 'all' ? 'on' : ''}">전체<em>${isRegion() ? '담당 ' : ''}${all.length}곳</em></button>`
+        + all.map((b) => `<button type="button" data-bf="${b.id}" class="${schPick === String(b.id) ? 'on' : ''}">${esc(b.name)}<em>${cnt(b.id)}명</em></button>`).join('');
+      schPalette('sch-palette', true);
+    }
+    // 표
+    const head = `<thead><tr><th class="who">직원</th>${days.map((d, i) => `<th class="${d === today ? 'today' : ''}${i === 5 ? ' sat' : i === 6 ? ' sun' : ''}">${WD7[i]}<b>${Number(d.slice(8))}</b></th>`).join('')}</tr></thead>`;
+    const kp = { plan: 0, ok: 0, late: 0, early: 0, abs: 0 };
+    const perDay = days.map(() => 0);
+    let body = '';
+    show.forEach((b) => {
+      const ppl = schPeople([b.id]);
+      if (show.length > 1) body += `<tr class="grp"><td colspan="8">${esc(b.name)}<span>${ppl.length}명</span></td></tr>`;
+      if (!ppl.length) body += `<tr><td colspan="8" class="empty">직원이 없습니다.</td></tr>`;
+      ppl.forEach((p) => {
+        let wk = 0;
+        const cells = days.map((d, i) => {
+          const s = schData.get(`${p.id}|${d}`);
+          wk += schHours(s);
+          if (s && !s.is_off) { perDay[i] += 1; kp.plan += 1; }
+          const st = edit ? schStatus(s, schAtt.get(`${p.id}|${d}`), d) : null;
+          if (st) kp[st.k] += 1;
+          const sup = supportOn(p.id, d);
+          return `<td><div class="scell ${schCls(s)}${edit ? ' ed' : ''}" data-u="${p.id}" data-d="${d}">${s ? `<b>${esc(s.shift_name)}</b><span>${schTime(s)}</span>` : ''}${sup ? `<small class="ssup">지원 · ${esc(sup.to_branch?.name || '')}</small>` : ''}${st ? `<i class="sst ${st.k}">${st.t}</i>` : ''}</div></td>`;
+        }).join('');
+        const h = Math.round(wk / 360000) / 10;
+        body += `<tr><td class="who"><button type="button" class="swho" ${edit ? `data-mu="${p.id}"` : 'disabled'}><b>${esc(p.name)}</b><small>${p.is_branch_manager ? '슈퍼바이저' : ''}</small></button>${wk ? `<span class="shrs${h > 52 ? ' warn' : ''}">주 ${h}시간${h > 52 ? ' ⚠' : ''}</span>` : ''}</td>${cells}</tr>`;
+      });
+    });
+    body += `<tr class="sum"><td class="who">근무 인원</td>${perDay.map((n) => `<td>${n}명</td>`).join('')}</tr>`;
+    $('sch-grid').innerHTML = head + `<tbody>${body}</tbody>`;
+    if (edit) {
+      $('sch-kpi').innerHTML = [['이번 주 근무 예정', kp.plan, 'main'], ['정상', kp.ok, ''], ['지각', kp.late, 'warn'], ['조퇴', kp.early, 'warn'], ['결근', kp.abs, 'warn']]
+        .map(([l, v, c]) => `<div class="kpi ${c}"><span>${l}</span><b>${v}</b></div>`).join('');
+    }
+    // 휴대폰: 하루씩 보기
+    const d = days[schDayI];
+    let list = '';
+    show.forEach((b) => {
+      const ppl = schPeople([b.id]);
+      if (show.length > 1) list += `<p class="sday-grp">${esc(b.name)}</p>`;
+      ppl.forEach((p) => {
+        const s = schData.get(`${p.id}|${d}`);
+        const st = edit ? schStatus(s, schAtt.get(`${p.id}|${d}`), d) : null;
+        list += `<div class="sday-row"><span class="sday-k">${s ? esc(s.shift_name) : ''}</span><div class="scell ${schCls(s)}${edit ? ' ed' : ''}" data-u="${p.id}" data-d="${d}"><b>${esc(p.name)}</b><span>${schTime(s) || (s ? '' : '일정 없음')}</span></div>${st ? `<i class="sst ${st.k}">${st.t}</i>` : ''}</div>`;
+      });
+    });
+    $('sch-day').innerHTML = `<div class="sday-nav"><button type="button" class="sch-nav" data-dn="-1">‹</button><b>${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일 (${WD7[schDayI]})</b><button type="button" class="sch-nav" data-dn="1">›</button></div>${list || '<p class="empty">직원이 없습니다.</p>'}`;
+  }
+  $('sch-prev').addEventListener('click', () => { schWeek = shiftDate(schWeek, -7); schLoad(); });
+  $('sch-next').addEventListener('click', () => { schWeek = shiftDate(schWeek, 7); schLoad(); });
+  $('sch-this').addEventListener('click', () => { schWeek = mondayOf(ymd(new Date())); schDayI = wdIdx(ymd(new Date())); schLoad(); });
+  $('sch-bf').addEventListener('click', (e) => { const b = e.target.closest('[data-bf]'); if (!b) return; schPick = b.dataset.bf; schRender(); });
+  $('sch-day').addEventListener('click', (e) => {
+    const n = e.target.closest('[data-dn]');
+    if (!n) return;
+    schDayI += Number(n.dataset.dn);
+    if (schDayI < 0) { schDayI = 6; schWeek = shiftDate(schWeek, -7); schLoad(); return; }
+    if (schDayI > 6) { schDayI = 0; schWeek = shiftDate(schWeek, 7); schLoad(); return; }
+    schRender();
+  });
+  $('sch-palette').addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-tp-del]');
+    if (del) {
+      e.stopPropagation();
+      const t = shiftTypes.find((x) => String(x.id) === del.dataset.tpDel);
+      if (!t || !await uiConfirm(`'${t.name}' 근무 형태를 삭제할까요?\n이미 등록된 일정은 그대로 남습니다.`)) return;
+      const { error } = await sb.from('shift_types').delete().eq('id', t.id);
+      if (error) return uiAlert(errMsg(error));
+      if (schBrush === t.id) schBrush = null;
+      await loadShiftTypes(); schRender(); return;
+    }
+    if (e.target.closest('#sch-type-add')) { openTypeDialog(); return; }
+    const tp = e.target.closest('[data-tp]');
+    if (!tp) return;
+    const id = Number(tp.dataset.tp);
+    schBrush = schBrush === id ? null : id; // 고른 상태에서 칸을 누르면 바로 들어감, 한 번 더 누르면 해제
+    schPalette('sch-palette', true);
+    $('sub-schedule').classList.toggle('brush', !!schBrush);
+  });
+  // 칸 누르기: 근무 형태를 골라 두었으면 바로 적용, 아니면 수정 창
+  async function schCellClick(e) {
+    const c = e.target.closest('.scell.ed');
+    if (c) {
+      const { u, d } = c.dataset;
+      const t = shiftTypes.find((x) => x.id === schBrush);
+      if (!t) return openCellDialog(u, d);
+      const prev = schData.get(`${u}|${d}`);
+      schData.set(`${u}|${d}`, { user_id: u, work_date: d, shift_name: t.name, is_off: t.is_off, start_time: t.start_time, end_time: t.end_time });
+      schRender();
+      try {
+        const r = await schSave([schItem(u, d, t)]);
+        if (r.errors.length) throw new Error(r.errors[0].error);
+      } catch (err) {
+        if (prev) schData.set(`${u}|${d}`, prev); else schData.delete(`${u}|${d}`);
+        schRender(); uiAlert(errMsg(err));
+      }
+      return;
+    }
+    const w = e.target.closest('[data-mu]');
+    if (w) openMonthDialog(w.dataset.mu, shiftDate(schWeek, 3).slice(0, 7));
+  }
+  $('sch-grid').addEventListener('click', schCellClick);
+  $('sch-day').addEventListener('click', schCellClick);
+
+  $('sch-copy').addEventListener('click', async () => {
+    const show = schPick === 'all' ? schBranches() : schBranches().filter((b) => String(b.id) === schPick);
+    const ppl = schPeople(show.map((b) => b.id));
+    const prevFrom = shiftDate(schWeek, -7);
+    const { data, error } = await fetchAll(() => sb.from('work_schedules').select('user_id, work_date, shift_name, start_time, end_time, is_off, note')
+      .gte('work_date', prevFrom).lte('work_date', shiftDate(schWeek, -1)).order('work_date').order('id'));
+    if (error) return uiAlert(errMsg(error));
+    const prev = new Map(data.map((s) => [`${s.user_id}|${s.work_date}`, s]));
+    const items = [];
+    ppl.forEach((p) => {
+      for (let i = 0; i < 7; i++) {
+        const d = shiftDate(schWeek, i);
+        const s = prev.get(`${p.id}|${shiftDate(d, -7)}`);
+        const cur = schData.get(`${p.id}|${d}`);
+        if (!s && !cur) continue;
+        items.push(s ? { user_id: p.id, work_date: d, shift_name: s.shift_name, is_off: s.is_off, start_time: tmLabel(s.start_time) || null, end_time: tmLabel(s.end_time) || null, note: s.note } : { user_id: p.id, work_date: d, shift_name: '' });
+      }
+    });
+    if (!items.length) return uiAlert('지난주에 등록된 일정이 없습니다.');
+    if (!await uiConfirm(`지난주 일정을 이번 주에 그대로 복사할까요?\n${show.length > 1 ? `${show.length}개 점포 · ` : ''}${ppl.length}명 (이번 주 일정은 바뀝니다)`)) return;
+    try {
+      showBusy('저장 중', '');
+      const r = await schSave(items);
+      hideBusy();
+      if (r.errors.length) uiAlert(`${r.errors.length}칸은 저장하지 못했습니다.\n${r.errors.slice(0, 5).map((x) => x.error).join('\n')}`);
+    } catch (err) { hideBusy(); uiAlert(errMsg(err)); }
+    schLoad();
+  });
+  $('sch-xlsx').addEventListener('click', () => {
+    const show = schPick === 'all' || !schCanEdit() ? schBranches() : schBranches().filter((b) => String(b.id) === schPick);
+    schTemplate(shiftDate(schWeek, 3).slice(0, 7), show.map((b) => b.id), false);
+  });
+  $('sch-upload-go').addEventListener('click', () => {
+    $('su-month').value = shiftDate(schWeek, 3).slice(0, 7);
+    document.querySelector('.topbar .tab[data-view="hq"]')?.click();
+    document.querySelector('#admin-view .subtabs[data-for="hq"] [data-sub="sched-upload"]')?.click();
+  });
+
+  // ---- 칸 수정 창 ----
+  let schC = null;
+  function openCellDialog(uid, date) {
+    const p = staff.find((s) => s.id === uid);
+    const cur = schData.get(`${uid}|${date}`) || null;
+    schC = { uid, date, cur, type: cur ? typeOf(cur.shift_name) || { name: cur.shift_name, is_off: cur.is_off, start_time: cur.start_time, end_time: cur.end_time } : null };
+    $('sch-cell-sub').textContent = `${p?.name || ''} · ${dateLabel(date)} · ${branchName(p?.branch_id)}`;
+    const types = [...shiftTypes];
+    if (schC.type && !typeOf(schC.type.name)) types.push(schC.type);
+    $('sch-cell-types').innerHTML = types.map((t) => `<button type="button" class="${schCls({ shift_name: t.name, is_off: t.is_off })}${schC.type?.name === t.name ? ' on' : ''}" data-ct="${esc(t.name)}">${esc(t.name)}</button>`).join('');
+    $('sch-cell-start').value = tmLabel(cur?.start_time || schC.type?.start_time) || '';
+    $('sch-cell-end').value = tmLabel(cur?.end_time || schC.type?.end_time) || '';
+    $('sch-cell-note').value = cur?.note || '';
+    $('sch-cell-times').hidden = !schC.type || !!schC.type.is_off;
+    $('sch-cell-clear').hidden = !cur;
+    showError($('sch-cell-error'), '');
+    $('sch-cell-dialog').showModal();
+  }
+  $('sch-cell-types').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ct]');
+    if (!b) return;
+    const t = typeOf(b.dataset.ct) || schC.type;
+    schC.type = t;
+    $('sch-cell-types').querySelectorAll('[data-ct]').forEach((x) => x.classList.toggle('on', x === b));
+    $('sch-cell-times').hidden = !!t.is_off;
+    if (!t.is_off) { $('sch-cell-start').value = tmLabel(t.start_time); $('sch-cell-end').value = tmLabel(t.end_time); }
+  });
+  $('sch-cell-cancel').addEventListener('click', () => $('sch-cell-dialog').close());
+  async function schCellSave(item) {
+    try {
+      const r = await schSave([item]);
+      if (r.errors.length) throw new Error(r.errors[0].error);
+      $('sch-cell-dialog').close();
+      schLoad();
+    } catch (err) { showError($('sch-cell-error'), errMsg(err)); }
+  }
+  $('sch-cell-clear').addEventListener('click', () => schCellSave({ user_id: schC.uid, work_date: schC.date, shift_name: '' }));
+  $('sch-cell-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const t = schC?.type;
+    if (!t) return showError($('sch-cell-error'), '근무 형태를 고르세요.');
+    const s = $('sch-cell-start').value; const en = $('sch-cell-end').value;
+    if (!t.is_off && (!s || !en || s >= en)) return showError($('sch-cell-error'), '시작 시간이 끝 시간보다 빨라야 합니다.');
+    schCellSave(schItem(schC.uid, schC.date, t, s, en, $('sch-cell-note').value.trim()));
+  });
+
+  // ---- 근무 형태 추가 ----
+  function openTypeDialog() {
+    $('sch-type-name').value = ''; $('sch-type-off').checked = false; $('sch-type-times').hidden = false;
+    showError($('sch-type-error'), '');
+    $('sch-type-dialog').showModal();
+  }
+  $('sch-type-off').addEventListener('change', () => { $('sch-type-times').hidden = $('sch-type-off').checked; });
+  $('sch-type-cancel').addEventListener('click', () => $('sch-type-dialog').close());
+  $('sch-type-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('sch-type-name').value.trim();
+    const off = $('sch-type-off').checked;
+    const s = $('sch-type-start').value; const en = $('sch-type-end').value;
+    if (!name) return;
+    if (/\d{1,2}:\d{2}/.test(name)) return showError($('sch-type-error'), '이름에 시간을 넣지 마세요.');
+    if (!off && (!s || !en || s >= en)) return showError($('sch-type-error'), '시작 시간이 끝 시간보다 빨라야 합니다.');
+    const { error } = await sb.from('shift_types').insert({ name, is_off: off, start_time: off ? null : s, end_time: off ? null : en, sort: (Math.max(0, ...shiftTypes.filter((t) => !t.is_off).map((t) => t.sort)) + 1) });
+    if (error) return showError($('sch-type-error'), /duplicate|unique/i.test(error.message) ? '같은 이름의 근무 형태가 이미 있습니다.' : errMsg(error));
+    $('sch-type-dialog').close();
+    await loadShiftTypes();
+    schRender();
+  });
+
+  // ---- 한 직원의 한 달 일자별 지정 ----
+  let schM = null;
+  async function openMonthDialog(uid, ym) {
+    const p = staff.find((s) => s.id === uid);
+    if (!p) return;
+    schM = { uid, ym, cur: new Map(), next: new Map() };
+    if (!schBrush) schBrush = shiftTypes[0]?.id ?? null;
+    $('sch-m-title').textContent = `근무 일정 - ${p.name}`;
+    $('sch-m-sub').textContent = `${branchName(p.branch_id)}${p.is_branch_manager ? ' · 슈퍼바이저' : ''}`;
+    showError($('sch-m-error'), '');
+    $('sch-month-dialog').showModal();
+    await schMLoad();
+  }
+  async function schMLoad() {
+    const [from, to] = monthRange(schM.ym);
+    $('sch-m-ym').textContent = `${schM.ym.slice(0, 4)}년 ${Number(schM.ym.slice(5))}월`;
+    $('sch-m-cal').innerHTML = '<tbody><tr><td class="empty">불러오는 중...</td></tr></tbody>';
+    const { data, error } = await sb.from('work_schedules').select('work_date, shift_name, start_time, end_time, is_off, note').eq('user_id', schM.uid).gte('work_date', from).lte('work_date', to).order('work_date');
+    if (error) { showError($('sch-m-error'), errMsg(error)); return; }
+    schM.cur = new Map(data.map((s) => [s.work_date, s]));
+    schM.next = new Map();
+    schMRender();
+  }
+  function schMRender() {
+    schPalette('sch-m-palette', false);
+    const [from, to] = monthRange(schM.ym);
+    const today = ymd(new Date());
+    const hol = new Map([...specialHours.values()].filter((h) => h.branch_id === staff.find((s) => s.id === schM.uid)?.branch_id).map((h) => [h.work_date, h]));
+    let html = `<thead><tr>${WD7.map((w, i) => `<th class="${i === 5 ? 'sat' : i === 6 ? 'sun' : ''}">${w}</th>`).join('')}</tr></thead><tbody><tr>`;
+    const lead = wdIdx(from);
+    for (let i = 0; i < lead; i++) html += '<td class="out"></td>';
+    let col = lead;
+    for (let d = from; d <= to; d = shiftDate(d, 1)) {
+      if (col === 7) { html += '</tr><tr>'; col = 0; }
+      const s = schM.next.has(d) ? schM.next.get(d) : schM.cur.get(d);
+      const changed = schM.next.has(d);
+      const sp = hol.get(d);
+      html += `<td class="${col === 5 ? 'sat' : col === 6 ? 'sun' : ''}${d === today ? ' today' : ''}${changed ? ' chg' : ''}" data-md="${d}"><span class="n">${Number(d.slice(8))}</span>${sp ? '<span class="hn">단축</span>' : ''}${s ? `<div class="c ${schCls(s)}">${esc(s.shift_name)}<span>${schTime(s)}</span></div>` : ''}</td>`;
+      col += 1;
+    }
+    while (col < 7) { html += '<td class="out"></td>'; col += 1; }
+    $('sch-m-cal').innerHTML = `${html}</tr></tbody>`;
+  }
+  $('sch-m-palette').addEventListener('click', (e) => {
+    const tp = e.target.closest('[data-tp]');
+    if (!tp) return;
+    schBrush = tp.dataset.tp === 'clear' ? 'clear' : Number(tp.dataset.tp);
+    schPalette('sch-m-palette', false);
+  });
+  $('sch-m-cal').addEventListener('click', (e) => {
+    const td = e.target.closest('[data-md]');
+    if (!td || !schM) return;
+    const d = td.dataset.md;
+    if (schBrush === 'clear') schM.next.set(d, null);
+    else {
+      const t = shiftTypes.find((x) => x.id === schBrush);
+      if (!t) return;
+      schM.next.set(d, { shift_name: t.name, is_off: t.is_off, start_time: t.start_time, end_time: t.end_time });
+    }
+    schMRender();
+  });
+  const schMMove = async (n) => {
+    if (schM.next.size && !await uiConfirm('저장하지 않은 변경이 있습니다. 버리고 넘어갈까요?')) return;
+    const [y, m] = schM.ym.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1 + n, 1));
+    schM.ym = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+    schMLoad();
+  };
+  $('sch-m-prev').addEventListener('click', () => schMMove(-1));
+  $('sch-m-next').addEventListener('click', () => schMMove(1));
+  $('sch-m-cancel').addEventListener('click', () => { $('sch-month-dialog').close(); schM = null; });
+  $('sch-m-save').addEventListener('click', async () => {
+    if (!schM) return;
+    const items = [...schM.next.entries()].map(([d, s]) => (s
+      ? { user_id: schM.uid, work_date: d, shift_name: s.shift_name, is_off: s.is_off, start_time: tmLabel(s.start_time) || null, end_time: tmLabel(s.end_time) || null, note: schM.cur.get(d)?.note || null }
+      : { user_id: schM.uid, work_date: d, shift_name: '' }));
+    if (!items.length) { $('sch-month-dialog').close(); return; }
+    const btn = $('sch-m-save'); btn.disabled = true;
+    try {
+      const r = await schSave(items);
+      if (r.errors.length) throw new Error(r.errors[0].error);
+      $('sch-month-dialog').close(); schM = null;
+      schLoad();
+    } catch (err) { showError($('sch-m-error'), errMsg(err)); }
+    finally { btn.disabled = false; }
+  });
+
+  // ---- 엑셀 양식(= 다운로드) : 시트 '근무 일정' 점포·이름·아이디 + 그 달 날짜 칸 ----
+  const schCellText = (s) => {
+    if (!s) return '';
+    const t = typeOf(s.shift_name);
+    if (s.is_off || (t && !t.is_off && tmLabel(t.start_time) === tmLabel(s.start_time) && tmLabel(t.end_time) === tmLabel(s.end_time))) return s.shift_name;
+    return `${s.shift_name} ${tmLabel(s.start_time)}-${tmLabel(s.end_time)}`;
+  };
+  async function schTemplate(ym, branchIds, blankOk) {
+    await Promise.all([loadBase(), shiftTypes.length ? null : loadShiftTypes()]);
+    const [from, to] = monthRange(ym);
+    const { data, error } = await fetchAll(() => sb.from('work_schedules').select('user_id, work_date, shift_name, start_time, end_time, is_off')
+      .gte('work_date', from).lte('work_date', to).order('work_date').order('id'));
+    if (error) return uiAlert(errMsg(error));
+    const map = new Map(data.map((s) => [`${s.user_id}|${s.work_date}`, s]));
+    const dates = [];
+    for (let d = from; d <= to; d = shiftDate(d, 1)) dates.push(d);
+    const head = ['점포', '이름', '아이디', ...dates.map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}(${WD7[wdIdx(d)]})`)];
+    const ids = new Set(branchIds);
+    const order = branches.filter((b) => ids.has(b.id));
+    const lines = [head];
+    order.forEach((b) => schPeople([b.id]).forEach((p) => {
+      lines.push([b.name, p.name, loginIdOf(p.email), ...dates.map((d) => schCellText(map.get(`${p.id}|${d}`)))]);
+    }));
+    if (lines.length === 1 && !blankOk) return uiAlert('직원이 없습니다.');
+    const types = [['근무 형태', '시작', '끝'], ...shiftTypes.map((t) => [t.name, t.is_off ? '휴무' : tmLabel(t.start_time), t.is_off ? '' : tmLabel(t.end_time)]), [], ['칸에는 근무 형태 이름을 적습니다. 시간이 다르면 "오픈 08:30-15:00"처럼 적고, 비우면 일정이 없습니다.']];
+    const tag = order.length === 1 ? order[0].name : `${order.length}개점포`;
+    downloadXlsx(`근무일정_${ym}_${tag}.xlsx`, lines, { sheetName: '근무 일정', textCols: [2], sheets: [{ name: '근무 형태', lines: types }] });
+  }
+
+  // ---- 근무 일정 업로드 (총괄·권역 매니저): 한 파일에 여러 점포 ----
+  let suPlan = null;
+  async function suOpen() {
+    await Promise.all([loadBase(), shiftTypes.length ? null : loadShiftTypes()]);
+    if (!$('su-month').value) $('su-month').value = ymd(new Date()).slice(0, 7);
+    const all = scopeBranches().filter((b) => b.is_active);
+    const cur = $('su-branch').value;
+    $('su-branch').innerHTML = `<option value="all">전체 (${isRegion() ? '담당 ' : ''}${all.length}곳)</option>${all.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}`;
+    if ([...$('su-branch').options].some((o) => o.value === cur)) $('su-branch').value = cur;
+  }
+  $('su-template').addEventListener('click', () => {
+    const v = $('su-branch').value;
+    const all = scopeBranches().filter((b) => b.is_active);
+    schTemplate($('su-month').value || ymd(new Date()).slice(0, 7), v === 'all' ? all.map((b) => b.id) : [Number(v)], false);
+  });
+  // 날짜 제목 → 'YYYY-MM-DD' (12/1(화), 12.1, 2026-12-01 모두 됨)
+  function suDateOf(h, baseYm) {
+    const s = String(h || '').trim();
+    let m = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+    if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    m = s.match(/^(\d{1,2})\s*[/.\-월]\s*(\d{1,2})/);
+    if (!m) return null;
+    const [by, bm] = baseYm.split('-').map(Number);
+    const mo = Number(m[1]);
+    const y = mo < bm - 6 ? by + 1 : mo > bm + 6 ? by - 1 : by;
+    return `${y}-${String(mo).padStart(2, '0')}-${String(Number(m[2])).padStart(2, '0')}`;
+  }
+  // 칸 글자 → 일정 ('' = 지움). 형태 이름 / '형태 08:30-15:00' / '08:30-15:00'
+  function suCell(v) {
+    const s = String(v ?? '').replace(/\s+/g, ' ').trim();
+    if (!s) return { item: null };
+    const t = typeOf(s);
+    if (t) return { item: { shift_name: t.name, is_off: !!t.is_off, start_time: t.is_off ? null : tmLabel(t.start_time), end_time: t.is_off ? null : tmLabel(t.end_time) } };
+    const m = s.match(/^(.*?)\s*(\d{1,2}):?(\d{2})\s*[-~]\s*(\d{1,2}):?(\d{2})$/);
+    if (!m) return { err: `없는 근무 형태 "${s}"` };
+    const st = `${m[2].padStart(2, '0')}:${m[3]}`; const en = `${m[4].padStart(2, '0')}:${m[5]}`;
+    if (Number(m[2]) > 23 || Number(m[4]) > 23 || Number(m[3]) > 59 || Number(m[5]) > 59) return { err: `시간이 올바르지 않음 "${s}"` };
+    if (st >= en) return { err: `시작이 끝보다 늦음 "${s}"` };
+    const name = (m[1] || '근무').trim().slice(0, 10);
+    if (typeOf(name)?.is_off) return { err: `휴무에는 시간을 적지 않습니다 "${s}"` };
+    return { item: { shift_name: name, is_off: false, start_time: st, end_time: en } };
+  }
+  $('su-file').addEventListener('change', async () => {
+    const file = $('su-file').files[0];
+    if (!file) return;
+    $('su-result').hidden = true; suPlan = null;
+    let table;
+    try { table = await readSheet(file); } catch (e) { uiAlert(e.message || '파일을 읽지 못했습니다.'); return; }
+    const ym = $('su-month').value || ymd(new Date()).slice(0, 7);
+    const norm = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+    const hi = table.findIndex((r) => r.some((c) => norm(c) === '아이디'));
+    if (hi < 0) { uiAlert('양식의 제목 줄(점포·이름·아이디)을 찾지 못했습니다.\n[양식 다운로드]로 받은 파일을 써 주세요.'); return; }
+    const head = table[hi].map(norm);
+    const cId = head.indexOf('아이디'); const cName = head.indexOf('이름'); const cBr = head.findIndex((h) => h === '점포' || h === '지점');
+    const dcols = head.map((h, i) => ({ i, d: suDateOf(h, ym) })).filter((x) => x.d);
+    if (!dcols.length) { uiAlert('날짜 칸(예: 12/1(화))을 찾지 못했습니다.'); return; }
+    const scope = new Set(scopeBranches().map((b) => b.id));
+    const byLogin = new Map(staff.map((s) => [loginIdOf(s.email).toLowerCase(), s]));
+    const rows = [];
+    const seen = new Set();
+    table.slice(hi + 1).forEach((r, k) => {
+      const lid = norm(r[cId]).toLowerCase();
+      if (!lid && dcols.every(({ i }) => !norm(r[i]))) return; // 빈 줄
+      const row = { line: hi + k + 2, br: cBr >= 0 ? norm(r[cBr]) : '', name: cName >= 0 ? norm(r[cName]) : '', lid, user: null, errs: [], cells: [] };
+      const u = byLogin.get(lid);
+      if (!lid) row.errs.push('아이디 없음');
+      else if (!u) row.errs.push(`없는 아이디 "${lid}"`);
+      else if (u.deleted_at) row.errs.push('퇴사한 직원');
+      else if (!isWorker(u)) row.errs.push('매니저 계정은 근무 일정 대상이 아님');
+      else if (!(isHQ() || scope.has(u.branch_id))) row.errs.push('담당 점포 직원이 아님');
+      else if (row.br && row.br !== branchName(u.branch_id)) row.errs.push(`점포가 다름 (소속: ${branchName(u.branch_id)})`);
+      else if (seen.has(u.id)) row.errs.push('같은 직원이 두 줄 있음');
+      if (u) { row.user = u; seen.add(u.id); if (!row.br) row.br = branchName(u.branch_id); if (!row.name) row.name = u.name; }
+      dcols.forEach(({ i, d }) => {
+        const c = suCell(r[i]);
+        if (c.err) row.errs.push(`${Number(d.slice(5, 7))}/${Number(d.slice(8))} ${c.err}`);
+        row.cells.push({ d, item: c.item || null });
+      });
+      rows.push(row);
+    });
+    if (!rows.length) { uiAlert('직원 줄이 없습니다.'); return; }
+    // 이미 등록된 일정과 비교해 바뀐 칸만 보냄
+    const dates = dcols.map((x) => x.d).sort();
+    const { data: ex, error } = await fetchAll(() => sb.from('work_schedules').select('user_id, work_date, shift_name, start_time, end_time, is_off')
+      .gte('work_date', dates[0]).lte('work_date', dates[dates.length - 1]).order('work_date').order('id'));
+    if (error) { uiAlert(errMsg(error)); return; }
+    const exMap = new Map(ex.map((s) => [`${s.user_id}|${s.work_date}`, s]));
+    const same = (a, b) => (!a && !b) || (a && b && a.shift_name === b.shift_name && !!a.is_off === !!b.is_off && tmLabel(a.start_time) === tmLabel(b.start_time) && tmLabel(a.end_time) === tmLabel(b.end_time));
+    const items = [];
+    const groups = new Map();
+    rows.forEach((row) => {
+      const g = groups.get(row.br || '(점포 없음)') || { people: 0, work: 0, off: 0, err: 0 };
+      groups.set(row.br || '(점포 없음)', g);
+      if (row.errs.length) { g.err += 1; return; }
+      g.people += 1;
+      row.cells.forEach(({ d, item }) => {
+        if (item) { if (item.is_off) g.off += 1; else g.work += 1; }
+        if (same(item, exMap.get(`${row.user.id}|${d}`))) return;
+        items.push(item ? { user_id: row.user.id, work_date: d, ...item } : { user_id: row.user.id, work_date: d, shift_name: '' });
+      });
+    });
+    const bad = rows.filter((r) => r.errs.length);
+    const okN = rows.length - bad.length;
+    suPlan = { items, okN };
+    $('su-file-info').innerHTML = `<b>${esc(file.name)}</b> · ${groups.size}개 점포 · ${rows.length}명 · ${dates[0].slice(5).replace('-', '/')}~${dates[dates.length - 1].slice(5).replace('-', '/')} · 바뀌는 칸 ${items.length.toLocaleString()}개`;
+    $('su-list').innerHTML = [...groups.entries()].map(([n, g]) => `<tr><td>${esc(n)}</td><td>${g.people}명</td><td>${g.work}</td><td>${g.off}</td><td class="${g.err ? 'su-bad' : ''}">${g.err}</td><td>${g.err ? `<span class="su-chip err">오류 ${g.err}명</span>` : '<span class="su-chip ok">확인 완료</span>'}</td></tr>`).join('');
+    $('su-errs').hidden = !bad.length;
+    $('su-errs').innerHTML = bad.slice(0, 100).map((r) => `<div><b>${r.line}줄 · ${esc(r.br)} · ${esc(r.name || r.lid)}</b> ${esc(r.errs.slice(0, 3).join(', '))}${r.errs.length > 3 ? ` 외 ${r.errs.length - 3}건` : ''}</div>`).join('') + (bad.length > 100 ? `<div>… 외 ${bad.length - 100}명</div>` : '');
+    $('su-save').textContent = bad.length ? `오류 빼고 등록 (${okN}명)` : `등록 (${okN}명)`;
+    $('su-save').disabled = !okN || !items.length;
+    if (okN && !items.length) $('su-save').textContent = '바뀐 일정 없음';
+    $('su-msg').hidden = true;
+    $('su-result').hidden = false;
+  });
+  $('su-retry').addEventListener('click', () => { $('su-file').value = ''; $('su-result').hidden = true; suPlan = null; $('su-file').click(); });
+  $('su-save').addEventListener('click', async () => {
+    if (!suPlan?.items.length) return;
+    const btn = $('su-save'); btn.disabled = true;
+    const msg = $('su-msg');
+    msg.hidden = false; msg.className = 'msg'; msg.textContent = '저장 중...';
+    try {
+      const r = await schSave(suPlan.items, (d, t) => { msg.textContent = `저장 중... ${d.toLocaleString()} / ${t.toLocaleString()}칸`; });
+      msg.className = r.errors.length ? 'msg warn' : 'msg ok';
+      msg.textContent = `저장 완료 · ${suPlan.okN}명, ${(r.saved + r.deleted).toLocaleString()}칸 반영${r.errors.length ? ` · ${r.errors.length}칸 저장 못 함 (${r.errors[0].error})` : ''}`;
+      suPlan = null;
+      btn.textContent = '등록 완료';
+      if (schWeek) schLoad();
+    } catch (err) {
+      msg.className = 'msg error'; msg.textContent = errMsg(err);
+      btn.disabled = false;
+    }
+  });
+
+  // ---- 본인 일정 (일반 사용자·슈퍼바이저): 오늘 스케줄 카드 · 홈 '이번 주 내 근무' ----
+  let mySched = new Map();
+  async function loadMySchedules() {
+    if (!me || !isWorker(me)) return;
+    const t = ymd(new Date());
+    const [{ data }] = await Promise.all([
+      sb.from('work_schedules').select('work_date, shift_name, start_time, end_time, is_off, note').eq('user_id', me.id)
+        .gte('work_date', shiftDate(t, -14)).lte('work_date', shiftDate(t, 35)).order('work_date'),
+      shiftTypes.length ? null : loadShiftTypes(),
+    ]);
+    mySched = new Map((data || []).map((s) => [s.work_date, s]));
+  }
 
   // ---------------------------------------------------------------
   //  홈 화면 바로가기 추가 안내 (휴대폰 종류별 그림 단계)

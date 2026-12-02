@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="style.css">
   <!-- 화면 디자인 (2026-11-23, 시안 D): 글꼴 Pretendard + 사이드바 레이아웃. 되돌리려면 아래 두 줄과 design.js 줄을 지우면 됨 -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="design.css?v=20261202c">
+  <link rel="stylesheet" href="design.css?v=20261202e">
 </head>
 <body>
   <div id="config-warning" class="banner" hidden>
@@ -230,6 +230,7 @@
     <section id="admin-view" class="container" hidden>
       <div class="subtabs" data-for="admin">
         <button class="subtab active" data-sub="today">점포별 출근 현황</button>
+        <button class="subtab" data-sub="schedule">근무 일정</button>
         <button class="subtab" data-sub="personal">개인별 근무현황</button>
         <button class="subtab" data-sub="daily">일자별 근무현황</button>
         <button class="subtab" data-sub="overtime">초과근무 승인<span id="ot-badge" class="ot-badge" hidden></span></button>
@@ -240,6 +241,7 @@
         <button class="subtab active" data-sub="staff">직원 목록</button>
         <button class="subtab" data-sub="support">지원 근무</button>
         <button class="subtab" data-sub="staff-add">직원 등록</button>
+        <button class="subtab" data-sub="sched-upload">근무 일정 업로드</button>
         <button class="subtab feat-job" data-sub="job">직원 분류</button>
         <button class="subtab" data-sub="branches">점포 관리</button>
         <button class="subtab" data-sub="retired">퇴사자 관리<span id="retired-badge" class="ot-badge muted-badge" hidden></span></button>
@@ -279,6 +281,69 @@
           <summary id="present-head"></summary>
           <div id="present-list" class="fold-list"></div>
         </details>
+      </div>
+
+      <!-- 근무 일정 (2026-12-02): 총괄·권역 매니저는 수정, 슈퍼바이저는 소속 점포 일정만 보기 -->
+      <div id="sub-schedule" class="card" data-group="schedule" hidden>
+        <div class="card-head">
+          <h2>근무 일정</h2>
+          <div class="sch-actions">
+            <button type="button" class="btn small sch-mgr" id="sch-copy">지난주 복사</button>
+            <button type="button" class="btn small" id="sch-xlsx">엑셀 다운로드</button>
+            <button type="button" class="btn small primary sch-mgr" id="sch-upload-go">엑셀 업로드</button>
+          </div>
+        </div>
+        <div id="sch-bf" class="sch-bf sch-mgr"></div>
+        <div class="sch-week">
+          <button type="button" class="sch-nav" id="sch-prev" aria-label="이전 주">‹</button>
+          <b id="sch-range"></b>
+          <button type="button" class="sch-nav" id="sch-next" aria-label="다음 주">›</button>
+          <button type="button" class="btn small ghost" id="sch-this">이번 주</button>
+        </div>
+        <div id="sch-kpi" class="kpi-row auto sch-mgr"></div>
+        <div class="sch-layout">
+          <div id="sch-palette" class="sch-palette sch-mgr"></div>
+          <div class="sch-gridwrap"><table class="sch-grid" id="sch-grid"></table></div>
+        </div>
+        <div id="sch-day" class="sch-day"></div>
+      </div>
+
+      <!-- 근무 일정 업로드 (총괄·권역 매니저): 여러 점포를 엑셀 한 파일로 -->
+      <div id="sub-sched-upload" class="card" data-group="sched-upload" hidden>
+        <div class="card-head"><h2>근무 일정 업로드</h2></div>
+        <div class="su-step">
+          <span class="su-n">1</span>
+          <div class="su-b">
+            <b>양식 내려받기</b>
+            <div class="filters su-row">
+              <label>월 <input type="month" id="su-month"></label>
+              <label>점포 <select id="su-branch"></select></label>
+              <button type="button" class="btn primary" id="su-template">양식 다운로드</button>
+            </div>
+          </div>
+        </div>
+        <div class="su-step">
+          <span class="su-n">2</span>
+          <div class="su-b">
+            <b>파일 올리기</b>
+            <div class="su-row"><input type="file" id="su-file" accept=".xlsx,.xls,.csv"></div>
+            <div id="su-result" hidden>
+              <p id="su-file-info" class="su-file"></p>
+              <div class="table-wrap">
+                <table class="su-table">
+                  <thead><tr><th>점포</th><th>직원</th><th>근무</th><th>휴무</th><th>오류</th><th>상태</th></tr></thead>
+                  <tbody id="su-list"></tbody>
+                </table>
+              </div>
+              <div id="su-errs" class="su-errs" hidden></div>
+              <p id="su-msg" class="msg" hidden></p>
+              <div class="dialog-actions su-acts">
+                <button type="button" class="btn" id="su-retry">다시 올리기</button>
+                <button type="button" class="btn primary" id="su-save">등록</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- 개인별 근무현황 -->
@@ -630,6 +695,70 @@
     </form>
   </dialog>
 
+  <!-- 근무 일정: 칸 수정 (총괄·권역 매니저) -->
+  <dialog id="sch-cell-dialog" class="sch-dialog">
+    <form id="sch-cell-form" method="dialog" class="dialog-body" autocomplete="off">
+      <h3>근무 일정 수정</h3>
+      <p id="sch-cell-sub" class="muted small"></p>
+      <label>근무 형태</label>
+      <div id="sch-cell-types" class="sch-opts"></div>
+      <div id="sch-cell-times" class="sch-times">
+        <label>시작 <input type="time" id="sch-cell-start"></label>
+        <label>끝 <input type="time" id="sch-cell-end"></label>
+      </div>
+      <label>메모 (선택) <input type="text" id="sch-cell-note" maxlength="100" placeholder="예: 재고 조사"></label>
+      <p id="sch-cell-error" class="error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn danger" id="sch-cell-clear">일정 지우기</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="sch-cell-cancel">취소</button>
+        <button type="submit" class="btn primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 근무 일정: 한 직원의 한 달 일자별 지정 (총괄·권역 매니저) -->
+  <dialog id="sch-month-dialog" class="sch-dialog sch-month-dialog">
+    <div class="dialog-body">
+      <div class="sch-mhead">
+        <div><h3 id="sch-m-title">근무 일정</h3><p id="sch-m-sub" class="muted small"></p></div>
+        <span class="spacer"></span>
+        <button type="button" class="sch-nav" id="sch-m-prev" aria-label="이전 달">‹</button>
+        <b id="sch-m-ym"></b>
+        <button type="button" class="sch-nav" id="sch-m-next" aria-label="다음 달">›</button>
+      </div>
+      <div class="sch-mlayout">
+        <div id="sch-m-palette" class="sch-palette"></div>
+        <table class="sch-cal" id="sch-m-cal"></table>
+      </div>
+      <p id="sch-m-error" class="error" hidden></p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="sch-m-cancel">취소</button>
+        <button type="button" class="btn primary" id="sch-m-save">저장</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 근무 일정: 근무 형태 추가 (총괄·권역 매니저) -->
+  <dialog id="sch-type-dialog" class="sch-dialog">
+    <form id="sch-type-form" method="dialog" class="dialog-body" autocomplete="off">
+      <h3>근무 형태 추가</h3>
+      <label>이름 <input type="text" id="sch-type-name" maxlength="10" required placeholder="예: 야간"></label>
+      <label class="check-label"><input type="checkbox" id="sch-type-off"> 휴무</label>
+      <div id="sch-type-times" class="sch-times">
+        <label>시작 <input type="time" id="sch-type-start" value="09:00"></label>
+        <label>끝 <input type="time" id="sch-type-end" value="18:00"></label>
+      </div>
+      <p id="sch-type-error" class="error" hidden></p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="sch-type-cancel">취소</button>
+        <button type="submit" class="btn primary">추가</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- 알림·확인·입력 창 (브라우저 기본 알림창 대신, app.js uiAlert/uiConfirm/uiPrompt) -->
   <dialog id="ui-dialog" class="ui-dialog">
     <form id="ui-form" class="dialog-body">
@@ -720,7 +849,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js?v=20261202b"></script>
-  <script src="app.js?v=20261202d"></script>
+  <script src="app.js?v=20261202e"></script>
   <script src="design.js?v=20261202b"></script>
 </body>
 </html>
