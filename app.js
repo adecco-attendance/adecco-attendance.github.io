@@ -3756,7 +3756,7 @@
         svg: SVG(150, `<rect width="320" height="150" rx="12" fill="#f2f2f7"/>
           ${iconPreview(14)}
           <text x="200" y="134" font-size="14" fill="#1a73e8">취소</text>
-          <text x="282" y="134" font-size="14" font-weight="700" text-anchor="middle" fill="#1a73e8">추가</text>
+          <text x="282" y="134" font-size="14" font-weight="700" text-anchor="middle" fill="#1a73e8">설치</text>
           ${ring(282, 129, 22)}`),
       },
     ],
