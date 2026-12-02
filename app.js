@@ -288,7 +288,19 @@
   // ---------------------------------------------------------------
   //  화면 전환 / 인증
   // ---------------------------------------------------------------
+  // 첫 접속 화면(Your Business / Your Career / Your Life · Adecco Korea)은 앱을 열 때 최소 2.3초 보여 줌(문구가 다 나타날 시간)
+  //  (같은 창에서 새로고침할 때는 다시 기다리지 않음)
+  let splashUntil = 0;
+  try { if (!sessionStorage.getItem('splashSeen')) { splashUntil = performance.now() + 2300; sessionStorage.setItem('splashSeen', '1'); } } catch (_) { splashUntil = performance.now() + 2300; }
+  let splashView = null;
+  let splashTimer = 0;
   function showView(name) {
+    const wait = splashUntil - performance.now();
+    if (name !== 'loading' && wait > 0) {
+      splashView = name; // 기다리는 동안 마지막으로 요청된 화면으로 넘어감
+      if (!splashTimer) splashTimer = setTimeout(() => { splashTimer = 0; splashUntil = 0; showView(splashView); }, wait);
+      return;
+    }
     $('loading-view').hidden = name !== 'loading';
     $('login-view').hidden = name !== 'login';
     $('app-view').hidden = name !== 'app';

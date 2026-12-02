@@ -1093,3 +1093,206 @@ html.tY #loading-view { background: #fff; }
 html.tY #loading-view .spinner { height: 34px !important; gap: 10px; }
 html.tY #loading-view .spinner i { width: 18px; height: 18px; }
 #logout-btn[hidden] { display: none !important; }
+/* ===== 첫 접속 화면 (2026-12-02): Your Business / Your Career / Your Life · Adecco Korea ===== */
+#loading-view[hidden] { display: none !important; }
+.splash { display: none; }
+html.tY #loading-view { position: fixed; inset: 0; z-index: 900; background: #00c8ff !important; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; overflow: hidden; }
+html.tY #loading-view::before, html.tY #loading-view::after { content: ''; position: absolute; border-radius: 50%; box-shadow: 0 18px 36px rgba(0,0,0,.15); pointer-events: none; }
+html.tY #loading-view::before { width: 240px; height: 240px; right: 7%; top: 10%; background: radial-gradient(circle at 35% 30%, #fff7a8, #ffd600 55%, #f0a800); animation: spBall 1.2s ease-out both; }
+html.tY #loading-view::after { width: 180px; height: 180px; left: 6%; bottom: 9%; background: radial-gradient(circle at 35% 30%, #c9b6ff, #7b5cff 60%, #5a3be0); animation: spBall 1.2s .15s ease-out both; }
+html.tY .splash { display: block; position: relative; z-index: 1; text-align: center; }
+html.tY .splash .sp-l { margin: 0; font-size: clamp(36px, 7.5vw, 68px); font-weight: 900; line-height: 1.12; letter-spacing: -0.045em; color: #111; opacity: 0; transform: translateY(18px); animation: spIn .55s cubic-bezier(.2,.8,.2,1) forwards; }
+html.tY .splash .sp-l:nth-child(1) { animation-delay: .1s; }
+html.tY .splash .sp-l:nth-child(2) { animation-delay: .45s; }
+html.tY .splash .sp-l:nth-child(3) { animation-delay: .8s; }
+html.tY .splash .sp-brand { display: inline-block; margin-top: 26px; background: #111; color: #fff; border-radius: 999px; padding: 10px 22px; font-size: 17px; font-weight: 800; letter-spacing: 0.02em; opacity: 0; transform: translateY(10px); animation: spIn .5s 1.15s ease forwards; }
+html.tY #loading-view .spinner { position: relative; z-index: 1; }
+html.tY #loading-view .spinner i:nth-child(1) { background: #ffe14d !important; }
+html.tY #loading-view .spinner i:nth-child(2) { background: #fff !important; }
+html.tY #loading-view .spinner i:nth-child(3) { background: #7b5cff !important; }
+@keyframes spIn { to { opacity: 1; transform: none; } }
+@keyframes spBall { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+@media (max-width: 600px) {
+  html.tY #loading-view::before { width: 150px; height: 150px; right: -40px; top: 4%; }
+  html.tY #loading-view::after { width: 120px; height: 120px; left: -36px; bottom: 6%; }
+  html.tY .splash .sp-brand { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) { html.tY .splash .sp-l, html.tY .splash .sp-brand, html.tY #loading-view::before, html.tY #loading-view::after { animation: none; opacity: 1; transform: none; } }
+/* ===== 아데코 파스텔 레드 색 조합 (2026-12-02 적용) — 배치·모양 그대로, 색만 교체. index.html <html class="tK tY tR">의 tR을 지우면 이전(하늘·노랑·보라) 색으로 돌아감 =====
+   CI 빨강 #E30613은 작은 곳(주 버튼·선택 표시·오늘 날짜·로고 알약)에만, 승인 버튼·건수 표시는 원래 검정,
+   넓은 면은 CI 빨강에서 뽑은 파스텔(코랄·블러시)과 따뜻한 짝 색(살구·버터·세이지·웜그레이)으로 */
+html.tY.tR {
+  --ci: #E30613; --ci-d: #C20510;
+  --coral: #FFC7BF;   /* 큰 배너·로그인·첫 화면 바탕 */
+  --coral-d: #F59A8F; /* 시계 카드 등 조금 진한 면 */
+  --blush: #FFE6E2;   /* 옅은 빨강 면 */
+  --blush-x: #FFF4F2; /* 아주 옅은 면 */
+  --peach: #FFE4D0; --butter: #FFF1C7; --sage: #DFF0E3; --warm: #F3EEEA; --ink: #2B2B2B;
+}
+/* 공: 버터(크림) 공 + 코랄 공 */
+html.tY.tR .hhead::before, html.tY.tR #login-view::before, html.tY.tR #loading-view::before { background: radial-gradient(circle at 35% 30%, #fffbe9, #ffe7a3 55%, #f7cf6b) !important; }
+html.tY.tR .hhead::after, html.tY.tR #login-view::after, html.tY.tR #loading-view::after { background: radial-gradient(circle at 35% 30%, #ffd1cb, #f7877c 60%, #e2584d) !important; }
+
+/* 홈 인사말 배너: 파스텔 코랄 */
+html.tY.tR .hhead { background: var(--coral) !important; }
+html.tY.tR .hgreet { color: #2a1714 !important; }
+html.tY.tR .hscope { color: rgba(42,23,20,.62) !important; }
+
+/* 로그인 화면 */
+html.tY.tR #login-view { background: var(--coral) !important; }
+html.tY.tR .dlogin-brand > b, html.tY.tR .dlogin-ask b { color: #2a1714 !important; }
+html.tY.tR .dlogin-ask { color: rgba(42,23,20,.7) !important; }
+html.tY.tR #login-form .btn.primary { background: var(--ci) !important; border-color: var(--ci) !important; }
+html.tY.tR #login-form .btn.primary:hover:not(:disabled) { background: var(--ci-d) !important; }
+html.tY.tR #login-form input:focus { box-shadow: 0 0 0 2px var(--ci) !important; }
+html.tY.tR #login-form .a2hs-open { background: var(--butter) !important; color: #6b4f00 !important; }
+
+/* 첫 접속 화면 */
+html.tY.tR #loading-view { background: var(--coral) !important; }
+html.tY.tR .splash .sp-l { color: #2a1714 !important; }
+html.tY.tR .splash .sp-brand { background: var(--ci) !important; color: #fff !important; }
+html.tY.tR #loading-view .spinner i:nth-child(1) { background: #fff !important; }
+html.tY.tR #loading-view .spinner i:nth-child(2) { background: #ffe7a3 !important; }
+html.tY.tR #loading-view .spinner i:nth-child(3) { background: var(--ci) !important; }
+/* 처리 중 창의 공 */
+html.tY.tR .spinner i:nth-child(1) { background: var(--coral-d) !important; }
+html.tY.tR .spinner i:nth-child(2) { background: #ffe7a3 !important; }
+html.tY.tR .spinner i:nth-child(3) { background: var(--ci) !important; }
+
+/* 주 버튼: CI 빨강 (작은 면적) */
+html.tY.tR body.dlayout #app-view .btn.primary, html.tY.tR .dialog-body .btn.primary, html.tY.tR .sotf .hbtn { background: var(--ci) !important; border-color: var(--ci) !important; color: #fff !important; }
+html.tY.tR body.dlayout #app-view .btn.primary:hover:not(:disabled), html.tY.tR .dialog-body .btn.primary:hover:not(:disabled) { background: var(--ci-d) !important; }
+html.tY.tR .hbtn.no { background: var(--warm) !important; color: #444 !important; }
+html.tY.tR .dialog-body input:focus, html.tY.tR .dialog-body select:focus, html.tY.tR .dialog-body textarea:focus { box-shadow: 0 0 0 2px var(--ci) !important; }
+
+/* 작은 탭: 선택 = 블러시 바탕 + 빨강 글씨 (은은하게) */
+html.tY.tR body.dlayout #admin-view .subtabs .subtab.active { background: var(--blush) !important; color: var(--ci) !important; box-shadow: inset 0 0 0 1.5px #ffb9b1 !important; }
+html.tY.tR body.dlayout #admin-view .subtabs .subtab.active .ot-badge { background: var(--ci) !important; color: #fff !important; }
+/* 위쪽 큰 메뉴·아래 탭바·서랍 */
+html.tY.tR #ntop button.on { color: var(--ci) !important; }
+html.tY.tR #dbottom button.on { color: var(--ci) !important; }
+html.tY.tR #dbottom button.on::after { background: var(--ci) !important; }
+html.tY.tR #dnav .dsub.on, html.tY.tR #dnav .dgroup:not(:has(.dsubs)).on > .dtop, html.tY.tR #dnav .dgroup.folded.on > .dtop { background: var(--blush-x) !important; color: var(--ci) !important; }
+
+/* 숫자 카드: 블러시·살구·버터·세이지·웜그레이 */
+html.tY.tR .kpi-row > .kpi:nth-child(5n+1) { background: var(--blush) !important; }
+html.tY.tR .kpi-row > .kpi:nth-child(5n+2) { background: var(--peach) !important; }
+html.tY.tR .kpi-row > .kpi:nth-child(5n+3) { background: var(--butter) !important; }
+html.tY.tR .kpi-row > .kpi:nth-child(5n+4) { background: var(--sage) !important; }
+html.tY.tR .kpi-row > .kpi:nth-child(5n+5) { background: var(--warm) !important; }
+html.tY.tR .kpi.warn { background: #FFE9D6 !important; }
+
+/* 홈 칸 안 */
+html.tY.tR .h-att-grid > .hbig { background: var(--butter) !important; }
+html.tY.tR .hbig b em { color: #2a1714 !important; }
+html.tY.tR .h-att-grid > .hwork { background: var(--sage) !important; }
+html.tY.tR .hday.today .hd-h b { background: var(--ci) !important; color: #fff !important; }
+html.tY.tR .hchip.short { background: var(--butter) !important; color: #6b4f00 !important; }
+html.tY.tR .hchip.sup { background: var(--sage) !important; color: #2f5a3a !important; }
+html.tY.tR .hchip.work { background: var(--blush) !important; color: var(--ci-d) !important; }
+html.tY.tR .hlegend .hchip.short { background: #ffd977 !important; }
+html.tY.tR .hlegend .hchip.sup { background: #9fd1ad !important; }
+html.tY.tR .hlegend .hchip.work { background: #ffa79c !important; }
+html.tY.tR .sgrid .hme > div:first-child { background: var(--butter) !important; }
+html.tY.tR .sgrid .hme > div:nth-child(2) { background: var(--sage) !important; }
+html.tY.tR .sgrid .hme > div:nth-child(3) { background: var(--peach) !important; }
+html.tY.tR .hme-st.on { background: var(--blush) !important; color: var(--ci) !important; }
+html.tY.tR .sotf { background: var(--blush-x) !important; }
+html.tY.tR .hkind.fix { background: var(--blush) !important; color: var(--ci-d) !important; }
+html.tY.tR .hkind.ot { background: var(--butter) !important; color: #6b4f00 !important; }
+html.tY.tR #admin-records tr.fix-req td { background: var(--blush-x) !important; border-bottom-color: var(--blush) !important; }
+html.tY.tR #kpi-admin-records .kpi.fixk.has b { color: var(--ci-d) !important; }
+
+/* 출퇴근: 오늘 스케줄 버터 + 시계 카드 코랄 (진한 글씨) */
+html.tY.tR .ssched { background: var(--butter) !important; }
+html.tY.tR .ssched .spill { background: var(--ink) !important; color: #fff !important; }
+html.tY.tR .ssched .spill i { background: #ffd977 !important; }
+html.tY.tR .clock-card .sclock { background: var(--coral) !important; }
+html.tY.tR .clock-card .sclock .now-date, html.tY.tR .clock-card .sclock .now-time, html.tY.tR .clock-card .sclock .status-row strong, html.tY.tR .clock-card .sclock .status-row .muted { color: #2a1714 !important; }
+html.tY.tR .clock-card .sclock .now-time { border-bottom-color: rgba(42,23,20,.12) !important; }
+html.tY.tR .clock-card .sclock .status-row > div { background: rgba(255,255,255,.5) !important; }
+html.tY.tR body.dlayout #app-view .clock-card .sclock #clock-in-btn { background: var(--ci) !important; color: #fff !important; border-color: var(--ci) !important; }
+html.tY.tR body.dlayout #app-view .clock-card .sclock #clock-out-btn { background: #fff !important; color: var(--ci) !important; border: 0 !important; }
+html.tY.tR .clock-card .sclock .badge { background: #fff !important; color: #2a1714 !important; }
+html.tY.tR .clock-card .sclock .badge.working { background: var(--ci) !important; color: #fff !important; }
+
+/* 입력칸 포커스·선택 표시 */
+html.tY.tR body.dlayout #app-view input:focus, html.tY.tR body.dlayout #app-view select:focus { border-color: var(--ci) !important; }
+html.tY.tR .bitem.on { box-shadow: inset 3px 0 0 var(--ci) !important; }
+
+/* 승인 버튼은 원래 색(검정) 유지 — 홈 승인 대기·근태 수정 요청·일자별 요청 줄·초과근무 승인 표 */
+html.tY.tR .hot .hbtn.ok, html.tY.tR .fixreq .hbtn.ok, html.tY.tR body.dlayout #app-view #ot-list .btn.primary, html.tY.tR body.dlayout #app-view td .btn.primary { background: #111 !important; border-color: #111 !important; color: #fff !important; }
+html.tY.tR .hot .hbtn.ok:hover, html.tY.tR .fixreq .hbtn.ok:hover { background: #000 !important; }
+
+/* ===== 공 장식 대신 첫 접속 문구를 살짝 비스듬하게 (홈 배너·로그인·첫 접속 화면) ===== */
+html.tY.tR .hhead::after, html.tY.tR #login-view::after, html.tY.tR #loading-view::before, html.tY.tR #loading-view::after { display: none !important; }
+html.tY.tR .hhead::before, html.tY.tR #login-view::before {
+  content: 'Your Business\A Your Career\A Your Life'; white-space: pre; background: none !important; box-shadow: none !important; border-radius: 0 !important;
+  width: auto !important; height: auto !important; animation: none !important; text-align: right;
+  font-weight: 900; letter-spacing: -0.04em; line-height: 1.05; transform: rotate(-7deg); transform-origin: right center; pointer-events: none;
+}
+/* 홈 배너: 오른쪽에 흰 글씨로 은은하게 */
+html.tY.tR .hhead::before { right: 48px !important; left: auto !important; top: 50% !important; bottom: auto !important; margin-top: -48px; font-size: 32px; color: rgba(255,255,255,.85); }
+/* 로그인: 왼쪽 아래에 크게 */
+html.tY.tR #login-view::before { left: 5% !important; right: auto !important; bottom: 8% !important; top: auto !important; font-size: clamp(32px, 3.4vw, 56px); color: rgba(255,255,255,.8); text-align: left; transform-origin: left bottom; }
+/* 첫 접속 화면: 문구 자체를 살짝 기울임 */
+/* 첫 접속 화면 문구는 똑바로 */
+@media (max-width: 900px) {
+  html.tY.tR .hhead::before { font-size: 20px; right: 18px !important; margin-top: -30px; }
+  html.tY.tR .hhead .hgreet { max-width: 62%; }
+  html.tY.tR #login-view::before { font-size: 30px; left: 20px !important; bottom: 4% !important; }
+}
+/* ===== 로그인: 문구를 화면에 나눠 배치 (왼쪽 위 / 오른쪽 가운데 / 왼쪽 아래), 모두 살짝 비스듬히 ===== */
+html.tY.tR #login-view::before, html.tY.tR #login-view::after, html.tY.tR #login-view .dlogin-brand::after {
+  position: absolute; pointer-events: none; white-space: pre; background: none !important; box-shadow: none !important; border-radius: 0 !important;
+  width: auto !important; height: auto !important; animation: none !important; display: block !important;
+  font-weight: 900; letter-spacing: -0.04em; line-height: 1; color: rgba(255,255,255,.8); font-size: clamp(34px, 4vw, 64px); transform: rotate(-7deg);
+}
+html.tY.tR #login-view::before { content: 'Your Business' !important; left: 6% !important; top: 18% !important; right: auto !important; bottom: auto !important; text-align: left; transform-origin: left center; }
+html.tY.tR #login-view::after { content: 'Your Career'; right: 6% !important; left: auto !important; top: 48% !important; bottom: auto !important; text-align: right; transform-origin: right center; }
+html.tY.tR #login-view .dlogin-brand { position: static !important; }
+html.tY.tR #login-view .dlogin-brand::after { content: 'Your Life'; left: 10%; bottom: 12%; transform-origin: left center; }
+@media (max-width: 900px) {
+  html.tY.tR #login-view::before { font-size: 28px; left: 18px !important; top: 3% !important; }
+  html.tY.tR #login-view::after { font-size: 28px; right: 18px !important; top: auto !important; bottom: 9% !important; }
+  html.tY.tR #login-view .dlogin-brand::after { display: none !important; }
+}
+
+/* ===== 탭 선택 색: 원래 검정 유지 ===== */
+html.tY.tR #ntop button.on { color: #111 !important; }
+html.tY.tR #dbottom button.on { color: #111 !important; }
+html.tY.tR #dbottom button.on::after { background: #111 !important; }
+html.tY.tR body.dlayout #admin-view .subtabs .subtab.active { background: #111 !important; color: #fff !important; box-shadow: none !important; }
+html.tY.tR body.dlayout #admin-view .subtabs .subtab.active .ot-badge { background: #fff !important; color: #111 !important; }
+html.tY.tR #dnav .dsub.on, html.tY.tR #dnav .dgroup:not(:has(.dsubs)).on > .dtop, html.tY.tR #dnav .dgroup.folded.on > .dtop { background: #f2f2f2 !important; color: #111 !important; }
+
+/* 로그인 화면은 문구 없이 (2026-12-02 사용자 요청) */
+html.tY.tR #login-view::before, html.tY.tR #login-view::after, html.tY.tR #login-view .dlogin-brand::after { display: none !important; content: none !important; }
+/* 로그인 화면: 비스듬한 큰 'Adecco'가 '싹' 미끄러지며 나타남 (화면이 열릴 때마다) */
+html.tY.tR #login-view::before {
+  content: 'Adecco' !important; display: block !important; position: absolute; left: 50% !important; top: 50% !important; right: auto !important; bottom: auto !important;
+  width: auto !important; height: auto !important; background: none !important; box-shadow: none !important; border-radius: 0 !important; white-space: nowrap;
+  font-weight: 900; font-size: clamp(120px, 21vw, 330px); letter-spacing: -0.05em; line-height: 1; color: rgba(255,255,255,.6);
+  transform: translate(-50%, -50%) rotate(-8deg); pointer-events: none; z-index: 0;
+  animation: adeccoIn .75s cubic-bezier(.2,.8,.2,1) both !important;
+}
+@keyframes adeccoIn { from { opacity: 0; transform: translate(-72%, -50%) rotate(-8deg); } to { opacity: 1; transform: translate(-50%, -50%) rotate(-8deg); } }
+@media (max-width: 900px) { html.tY.tR #login-view::before { display: none !important; content: none !important; } } /* 휴대폰은 Adecco 글씨 없음 */
+@media (prefers-reduced-motion: reduce) { html.tY.tR #login-view::before { animation: none !important; } }
+/* 첫 접속 화면 'Adecco' 알약 조금 더 크게 */
+html.tY.tR .splash .sp-brand { font-size: 22px !important; padding: 12px 28px !important; margin-top: 30px !important; }
+@media (max-width: 600px) { html.tY.tR .splash .sp-brand { font-size: 19px !important; padding: 10px 24px !important; } }
+
+/* 홈 배너 문구 빼기 (2026-12-02) — 자리 채울 내용은 구상 중 */
+html.tY.tR .hhead::before { display: none !important; content: none !important; }
+/* 홈 배너 오른쪽: 반투명 'Adecco' 그래픽 (④안, 2026-12-02 사용자 선택) */
+html.tY.tR .hhead::before {
+  content: 'Adecco' !important; display: block !important; position: absolute; right: -10px !important; left: auto !important; top: 50% !important; bottom: auto !important; margin: 0 !important;
+  width: auto !important; height: auto !important; background: none !important; box-shadow: none !important; border-radius: 0 !important; animation: none !important;
+  font-size: 120px !important; font-weight: 900; letter-spacing: -0.05em; line-height: 1; color: rgba(255,255,255,.55) !important; white-space: nowrap;
+  transform: translateY(-50%) rotate(-8deg) !important; pointer-events: none; z-index: 0;
+}
+html.tY.tR .hhead::before { right: 40px !important; }
+@media (max-width: 900px) { html.tY.tR .hhead::before { font-size: 60px !important; right: 16px !important; } }
+/* 로그인 화면은 PC에서도 'Adecco' 글씨 없음 (2026-12-02 사용자 요청) */
+html.tY.tR #login-view::before { display: none !important; content: none !important; animation: none !important; }
