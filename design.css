@@ -1412,3 +1412,15 @@ table.sch-cal { width: 100%; border-collapse: separate; border-spacing: 5px; tab
 .su-acts { justify-content: flex-start !important; margin-top: 12px; }
 /* 홈 '이번 주 내 근무' 근무 일정 칩 */
 .hchip.sch { color: #2b2b2b; }
+/* 출퇴근 기록 수정 이력 (2026-12-02) */
+.log-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: #d9cfcb; text-underline-offset: 3px; }
+.log-link:hover { color: #E30613; }
+dialog.log-dialog { width: min(1100px, 96vw); max-width: 96vw; }
+.log-table { font-size: 13px; }
+.log-table td, .log-table th { white-space: nowrap; }
+.log-table td:last-child { white-space: normal; min-width: 120px; }
+.lg-old { color: #a39a97; text-decoration: line-through; }
+.lg-act { font-size: 12px; font-weight: 800; border-radius: 999px; padding: 2px 9px; background: #f2f2f2; }
+.lg-insert .lg-act { background: #DFF0E3; color: #2f6b40; }
+.lg-update .lg-act { background: #FFF1C7; color: #7a5b00; }
+.lg-delete .lg-act { background: #ffe1dc; color: #E30613; }

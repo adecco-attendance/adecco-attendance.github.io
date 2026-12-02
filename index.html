@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="style.css">
   <!-- 화면 디자인 (2026-11-23, 시안 D): 글꼴 Pretendard + 사이드바 레이아웃. 되돌리려면 아래 두 줄과 design.js 줄을 지우면 됨 -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="design.css?v=20261202e">
+  <link rel="stylesheet" href="design.css?v=20261202g">
 </head>
 <body>
   <div id="config-warning" class="banner" hidden>
@@ -382,6 +382,7 @@
       <div id="sub-daily" class="card" data-group="daily" hidden>
         <div class="card-head">
           <h2>일자별 근무현황</h2>
+          <button type="button" class="btn small" id="log-btn">수정 이력</button>
           <button type="button" class="btn small" id="csv-btn">일자별 근무현황 엑셀 다운로드</button>
         </div>
         <form id="d-form" class="filters">
@@ -695,6 +696,24 @@
     </form>
   </dialog>
 
+  <!-- 출퇴근 기록 수정 이력 (매니저·슈퍼바이저) -->
+  <dialog id="log-dialog" class="log-dialog">
+    <div class="dialog-body">
+      <h3 id="log-title">수정 이력</h3>
+      <div class="table-wrap">
+        <table class="log-table">
+          <thead><tr><th>수정 일시</th><th>수정한 사람</th><th>구분</th><th>직원</th><th>근무일</th><th>출근</th><th>퇴근</th><th>비고</th></tr></thead>
+          <tbody id="log-list"></tbody>
+        </table>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="log-xlsx">엑셀 다운로드</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn primary" id="log-close">닫기</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- 근무 일정: 칸 수정 (총괄·권역 매니저) -->
   <dialog id="sch-cell-dialog" class="sch-dialog">
     <form id="sch-cell-form" method="dialog" class="dialog-body" autocomplete="off">
@@ -849,7 +868,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js?v=20261202b"></script>
-  <script src="app.js?v=20261202f"></script>
+  <script src="app.js?v=20261202g"></script>
   <script src="design.js?v=20261202b"></script>
 </body>
 </html>

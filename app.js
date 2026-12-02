@@ -1989,7 +1989,7 @@
         <td>${fmtDur(regularMs(r))}</td>
         <td>${fmtDur(approvedOtMsForRow(r, dailyOt))}${extra >= UNAPPROVED_SHOW_MS ? `<span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}</td>
         <td class="note">${esc(r.note)}</td>
-        <td class="edited">${r.updated_at ? `${esc(r.editor?.name || '알 수 없음')} · ${ymd(r.updated_at).slice(5)} ${hm(r.updated_at)}` : ''}</td>
+        <td class="edited">${r.updated_at ? `<button type="button" class="log-link" data-log="${r.id}" title="수정 이력 보기">${esc(r.editor?.name || '알 수 없음')} · ${ymd(r.updated_at).slice(5)} ${hm(r.updated_at)}</button>` : ''}</td>
         <td>${noSelf() && r.user_id === me.id ? '<span class="muted small">매니저 처리</span>' : `<button class="btn small" data-edit="${r.id}">수정</button>`}</td>
         ${mSum(`<b>${esc(r.profile?.name)}</b><span class="ms-sub">${esc(r.branch?.name || '미지정')}${r.home_branch_id && r.home_branch_id !== r.branch_id ? ' · 지원' : ''}</span>`,
           `${hm(r.clock_in)} ~ ${r.clock_out ? hm(r.clock_out) : '<span class="tag-open">미퇴근</span>'}${r.clock_out ? ` · <b>${fmtDur(workMs(r))}</b>` : ''}${extra >= UNAPPROVED_SHOW_MS ? ` <span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}`,
@@ -2256,8 +2256,67 @@
   $('summary-csv-btn').addEventListener('click', (e) => exportAttendance('p', e.currentTarget));
 
   $('admin-records').addEventListener('click', (e) => {
+    const lg = e.target.closest('[data-log]')?.dataset.log;
+    if (lg) { openLogs({ attendanceId: Number(lg) }); return; }
     const id = e.target.closest('[data-edit]')?.dataset.edit;
     if (id) openEdit(dailyRows.find((r) => String(r.id) === id));
+  });
+
+  // ---- 출퇴근 기록 수정 이력 (2026-12-02, DB 24절 attendance_logs: 서버가 자동으로 남김) ----
+  //  기록 한 건(일자별 '기록 수정' 칸) 또는 일자별 조회 조건(기간·점포·직원) 전체 (삭제된 기록 포함)
+  const LOG_ACT = { insert: '추가', update: '수정', delete: '삭제', before: '이전 기록' };
+  const logAct = (l) => (l.via === 'fix_request' ? `${LOG_ACT[l.action] || l.action} (근태 수정 요청 승인)` : LOG_ACT[l.action] || l.action);
+  const logTm = (v) => (v ? hm(v) : '');
+  const logChg = (a, b, f = logTm) => {
+    if (a === undefined) return esc(f(b));
+    const x = f(a); const y = f(b);
+    return x === y ? esc(y) : `<span class="lg-old">${esc(x) || '없음'}</span> → <b>${esc(y) || '없음'}</b>`;
+  };
+  let logRows = [];
+  let logTitle = '';
+  async function openLogs({ attendanceId = null } = {}) {
+    $('log-list').innerHTML = '<tr><td colspan="8" class="empty">불러오는 중...</td></tr>';
+    const from = $('d-from').value; const to = $('d-to').value;
+    const fb = $('d-branch').value; const fu = $('d-user').value;
+    logTitle = attendanceId ? '출퇴근 기록 수정 이력' : `수정 이력 · ${from} ~ ${to}`;
+    $('log-title').textContent = logTitle;
+    $('log-dialog').showModal();
+    const { data, error } = await fetchAll(() => {
+      let q = sb.from('attendance_logs').select('*').order('changed_at', { ascending: false }).order('id', { ascending: false });
+      if (attendanceId) return q.eq('attendance_id', attendanceId);
+      q = q.gte('work_date', from).lte('work_date', to);
+      if (fb === 'none') q = q.is('branch_id', null); else if (fb) q = q.eq('branch_id', fb);
+      if (fu) q = q.eq('user_id', fu);
+      return q;
+    });
+    if (error) { $('log-list').innerHTML = `<tr><td colspan="8" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
+    logRows = data;
+    $('log-xlsx').hidden = !data.length;
+    $('log-list').innerHTML = data.map((l) => {
+      const old = l.action === 'insert' || l.action === 'before' ? undefined : l;
+      const oi = old ? l.old_in : undefined; const oo = old ? l.old_out : undefined; const on = old ? l.old_note : undefined;
+      const ni = l.action === 'delete' ? null : l.new_in; const no = l.action === 'delete' ? null : l.new_out; const nn = l.action === 'delete' ? null : l.new_note;
+      return `<tr class="lg-${l.action}">
+        <td>${ymd(l.changed_at).slice(5).replace('-', '/')} ${hm(l.changed_at)}</td>
+        <td>${esc(l.changed_by_name || (l.changed_by ? '알 수 없음' : '시스템'))}</td>
+        <td><span class="lg-act">${esc(logAct(l))}</span></td>
+        <td>${esc(l.user_name || '')}</td>
+        <td>${l.work_date ? dateLabel(l.work_date) : ''}</td>
+        <td>${logChg(oi, ni)}</td>
+        <td>${logChg(oo, no)}</td>
+        <td>${logChg(on, nn, (v) => v || '')}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="8" class="empty">수정 이력이 없습니다.</td></tr>';
+  }
+  $('log-btn').addEventListener('click', () => openLogs());
+  $('log-close').addEventListener('click', () => $('log-dialog').close());
+  $('log-xlsx').addEventListener('click', () => {
+    const t = (v) => (v ? `${ymd(v)} ${hm(v)}` : '');
+    downloadXlsx(`수정이력_${$('d-from').value}_${$('d-to').value}.xlsx`, [
+      ['수정 일시', '수정한 사람', '구분', '직원', '근무일', '점포', '출근(전)', '출근(후)', '퇴근(전)', '퇴근(후)', '비고(전)', '비고(후)'],
+      ...logRows.map((l) => [t(l.changed_at), l.changed_by_name || '', logAct(l), l.user_name || '', l.work_date || '', branchName(l.branch_id),
+        t(l.old_in), l.action === 'delete' ? '' : t(l.new_in), t(l.old_out), l.action === 'delete' ? '' : t(l.new_out), l.old_note || '', l.action === 'delete' ? '' : l.new_note || '']),
+    ], { sheetName: '수정 이력' });
   });
   $('add-record-btn').addEventListener('click', () => openEdit(null));
 
