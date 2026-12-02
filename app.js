@@ -285,6 +285,9 @@
   document.querySelectorAll('.company-name, #company-name').forEach((el) => { el.textContent = CFG.COMPANY_NAME || ''; });
   document.querySelectorAll('.email-domain').forEach((el) => { el.textContent = CFG.EMAIL_DOMAIN || 'mycompany.com'; });
 
+  // 앱 설치 조건(안드로이드 '설치')용 서비스 워커 — sw.js는 파일을 저장하지 않음
+  try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (_) {}
+
   // ---------------------------------------------------------------
   //  화면 전환 / 인증
   // ---------------------------------------------------------------

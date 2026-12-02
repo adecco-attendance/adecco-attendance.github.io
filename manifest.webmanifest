@@ -3,6 +3,7 @@
   "short_name": "아데코 근태",
   "description": "아데코코리아 출·퇴근 등록",
   "lang": "ko",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
