@@ -1743,7 +1743,8 @@
       ];
       return `<div class="hday${d === today ? ' today' : ''}${items.length ? '' : ' empty'}${i > 4 ? ' wkend' : ''}"><div class="hd-h"><span>${WD[i]}</span><b>${Number(d.slice(8))}</b></div><div class="hd-b">${items.join('')}</div></div>`;
     }).join('');
-    $('s-wsum').textContent = n ? `이번 주 ${n}일 · 정규 ${fmtDur(reg)}` : '';
+    $('s-wsum').textContent = ''; // '이번 주 N일 · 정규 N시간' 요약은 표시하지 않음 (2026-12-02 사용자 요청)
+    $('s-wsum').hidden = true;
     // 내 초과근무: 최근 신청 3건 + 대기 건수
     const reqs = (ot.data || []).filter((q) => q.status !== 'cancelled');
     const pend = reqs.filter((q) => q.status === 'pending').length;
