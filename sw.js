@@ -15,3 +15,22 @@ self.addEventListener('fetch', (e) => {
     )),
   );
 });
+
+// 앱 푸시 알림 (2026-12-02): 서버(send-push)가 보낸 알림을 휴대폰에 표시, 누르면 앱을 열고 해당 화면으로
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || '아데코 근태', {
+    body: d.body || '', tag: d.tag || undefined, data: { url: d.url || './' },
+    icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || './', self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    const c = list.find((w) => w.url.startsWith(self.registration.scope));
+    if (c) return c.focus().then((w) => (w && w.navigate ? w.navigate(url) : w)).catch(() => self.clients.openWindow(url));
+    return self.clients.openWindow(url);
+  }));
+});

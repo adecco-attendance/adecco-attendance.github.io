@@ -343,13 +343,51 @@
     switchTab(!$('home-tab').hidden ? 'home' : worker ? 'employee' : 'admin');
     showView('app');
     checkSession();
+    pushSync(false); // 앱 푸시 알림: 허용한 기기는 구독을 서버에 다시 맞춤, 아직이면 홈에 '알림 받기'
     if (!worker) return;
     startGps();
     refreshToday();
     setupOvertimeForm();
     loadMyRecords();
     loadMyOvertime();
+    // 알림을 눌러 열었을 때 (?go=ot 초과근무 / ?go=records 내 근무 기록) → 나의 근무의 그 칸으로
+    const go = new URLSearchParams(location.search).get('go');
+    if (go === 'ot' || go === 'records') {
+      history.replaceState(history.state, '', location.pathname);
+      document.querySelector('.tab[data-view="employee"]')?.click();
+      setTimeout(() => (go === 'ot' ? $('ot-form') : $('my-records')).closest('.card')?.scrollIntoView({ block: 'start' }), 300);
+    }
   }
+
+  // ---- 앱 푸시 알림 (2026-12-02, DB 25절 · Edge Function send-push) ----
+  //  대상: 일반 사용자·슈퍼바이저 본인 (총괄·권역 매니저는 없음). 알림: 출근 기록 없음 / 초과근무·근태 수정 요청 승인·반려
+  const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && location.protocol === 'https:';
+  const b64u = (s) => { const r = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+  async function pushSync(ask) {
+    const card = $('push-card');
+    if (!me || !isWorker(me) || !pushOk() || Notification.permission === 'denied') { card.hidden = true; return; }
+    if (Notification.permission !== 'granted' && !ask) { card.hidden = false; return; }
+    try {
+      if (Notification.permission !== 'granted') {
+        const p = await Notification.requestPermission();
+        if (p !== 'granted') { card.hidden = true; return; }
+      }
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const { data: key, error: ke } = await sb.rpc('push_public_key');
+        if (ke || !key) throw ke || new Error('알림 준비가 아직 되지 않았습니다.');
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+      }
+      const j = sub.toJSON();
+      const { error } = await sb.rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+      if (error) throw error;
+      card.hidden = true;
+    } catch (e) {
+      if (ask) uiAlert(`알림을 켜지 못했습니다.\n${errMsg(e)}`);
+    }
+  }
+  $('push-on').addEventListener('click', () => pushSync(true));
 
   // 권한: 총괄 매니저(is_admin, 전체) / 권역 매니저(is_region_manager, 총괄이 지정한 담당 점포) / 슈퍼바이저(is_branch_manager, 소속 점포 1곳) / 일반
   // 슈퍼바이저(점포 관리자): 총괄·권역 매니저가 아니고 소속 점포가 있는 경우만 유효

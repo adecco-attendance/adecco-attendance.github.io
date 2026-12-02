@@ -1425,3 +1425,11 @@ dialog.log-dialog { width: min(1100px, 96vw); max-width: 96vw; }
 .lg-insert .lg-act { background: #DFF0E3; color: #2f6b40; }
 .lg-update .lg-act { background: #FFF1C7; color: #7a5b00; }
 .lg-delete .lg-act { background: #ffe1dc; color: #E30613; }
+/* 앱 푸시 알림 받기 (2026-12-02) */
+.push-card { display: flex; align-items: center; gap: 12px; background: #fff; border-radius: 22px; padding: 16px 18px; margin: 0 0 16px; box-shadow: 0 2px 10px rgba(0,0,0,.04); }
+.push-card[hidden] { display: none; }
+.push-card .bell { font-size: 26px; }
+.push-card div { flex: 1; min-width: 0; }
+.push-card b { display: block; font-size: 15px; }
+.push-card div span { font-size: 12.5px; color: #6d5a55; }
+.push-card button { border: 0; background: #E30613; color: #fff; font: inherit; font-weight: 800; font-size: 14px; border-radius: 999px; padding: 10px 16px; white-space: nowrap; cursor: pointer; }
