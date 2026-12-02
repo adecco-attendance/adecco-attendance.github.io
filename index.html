@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="style.css">
   <!-- 화면 디자인 (2026-11-23, 시안 D): 글꼴 Pretendard + 사이드바 레이아웃. 되돌리려면 아래 두 줄과 design.js 줄을 지우면 됨 -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="design.css?v=20261202g">
+  <link rel="stylesheet" href="design.css?v=20261202h">
 </head>
 <body>
   <div id="config-warning" class="banner" hidden>
@@ -241,7 +241,7 @@
         <button class="subtab active" data-sub="staff">직원 목록</button>
         <button class="subtab" data-sub="support">지원 근무</button>
         <button class="subtab" data-sub="staff-add">직원 등록</button>
-        <button class="subtab" data-sub="sched-upload">근무 일정 업로드</button>
+        <button class="subtab" data-sub="sched-upload">근무 일정 일괄 등록</button>
         <button class="subtab feat-job" data-sub="job">직원 분류</button>
         <button class="subtab" data-sub="branches">점포 관리</button>
         <button class="subtab" data-sub="retired">퇴사자 관리<span id="retired-badge" class="ot-badge muted-badge" hidden></span></button>
@@ -308,44 +308,40 @@
         <div id="sch-day" class="sch-day"></div>
       </div>
 
-      <!-- 근무 일정 업로드 (총괄·권역 매니저): 여러 점포를 엑셀 한 파일로 -->
+      <!-- 근무 일정 업로드 (총괄·권역 매니저): 여러 점포를 엑셀 한 파일로. 화면 모양은 직원 일괄 등록과 같게 (2026-12-02) -->
       <div id="sub-sched-upload" class="card" data-group="sched-upload" hidden>
-        <div class="card-head"><h2>근무 일정 업로드</h2></div>
-        <div class="su-step">
-          <span class="su-n">1</span>
-          <div class="su-b">
-            <b>양식 내려받기</b>
-            <div class="filters su-row">
-              <label>월 <input type="month" id="su-month"></label>
-              <label>점포 <select id="su-branch"></select></label>
-              <button type="button" class="btn primary" id="su-template">양식 다운로드</button>
-            </div>
-          </div>
+        <div class="card-head"><h2>근무 일정 일괄 등록</h2></div>
+        <div class="filters su-row">
+          <label>월 <input type="month" id="su-month"></label>
+          <label>점포 <select id="su-branch"></select></label>
         </div>
-        <div class="su-step">
-          <span class="su-n">2</span>
-          <div class="su-b">
-            <b>파일 올리기</b>
-            <div class="su-row"><input type="file" id="su-file" accept=".xlsx,.xls,.csv"></div>
-            <div id="su-result" hidden>
-              <p id="su-file-info" class="su-file"></p>
-              <div class="table-wrap">
-                <table class="su-table">
-                  <thead><tr><th>점포</th><th>직원</th><th>근무</th><th>휴무</th><th>오류</th><th>상태</th></tr></thead>
-                  <tbody id="su-list"></tbody>
-                </table>
-              </div>
-              <div id="su-errs" class="su-errs" hidden></div>
-              <p id="su-msg" class="msg" hidden></p>
-              <div class="dialog-actions su-acts">
-                <button type="button" class="btn" id="su-retry">다시 올리기</button>
-                <button type="button" class="btn primary" id="su-save">등록</button>
-              </div>
-            </div>
+        <div id="su-drop" class="drop-zone">
+          <p class="drop-title">📄 작성한 근무 일정 파일을 여기로 끌어다 놓으세요</p>
+          <p class="muted small">또는 아래 [일정 업로드]를 눌러 파일을 고르세요 (엑셀 .xlsx · CSV)</p>
+          <div class="drop-btns">
+            <button type="button" class="btn" id="su-template">양식 내려받기</button>
+            <label class="btn primary file-btn">일정 업로드
+              <input type="file" id="su-file" accept=".xlsx,.xls,.csv" hidden>
+            </label>
+          </div>
+          <span id="su-file-name" class="muted small"></span>
+        </div>
+        <div id="su-result" hidden>
+          <p id="su-file-info" class="msg"></p>
+          <div class="table-wrap bulk-wrap">
+            <table>
+              <thead><tr><th>점포</th><th>직원</th><th>근무</th><th>휴무</th><th>오류</th><th>검사·결과</th></tr></thead>
+              <tbody id="su-list"></tbody>
+            </table>
+          </div>
+          <div id="su-errs" class="su-errs" hidden></div>
+          <p id="su-msg" class="msg" hidden></p>
+          <div class="dialog-actions">
+            <button type="button" class="btn primary" id="su-save">등록</button>
+            <button type="button" class="btn ghost" id="su-retry">닫기</button>
           </div>
         </div>
       </div>
-
       <!-- 개인별 근무현황 -->
       <div id="sub-personal" class="card" data-group="personal" hidden>
         <div class="card-head">
@@ -868,7 +864,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js?v=20261202b"></script>
-  <script src="app.js?v=20261202g"></script>
+  <script src="app.js?v=20261202h"></script>
   <script src="design.js?v=20261202b"></script>
 </body>
 </html>

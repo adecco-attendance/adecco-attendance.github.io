@@ -4214,9 +4214,18 @@
     if (typeOf(name)?.is_off) return { err: `휴무에는 시간을 적지 않습니다 "${s}"` };
     return { item: { shift_name: name, is_off: false, start_time: st, end_time: en } };
   }
-  $('su-file').addEventListener('change', async () => {
-    const file = $('su-file').files[0];
-    if (!file) return;
+  $('su-file').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (file) handleSuFile(file);
+  });
+  // 파일 끌어다 놓기 (직원 일괄 등록과 같은 방식)
+  const suDrop = $('su-drop');
+  ['dragenter', 'dragover'].forEach((t) => suDrop.addEventListener(t, (e) => { e.preventDefault(); suDrop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((t) => suDrop.addEventListener(t, (e) => { e.preventDefault(); if (t === 'drop' || !suDrop.contains(e.relatedTarget)) suDrop.classList.remove('over'); }));
+  suDrop.addEventListener('drop', (e) => { const f = e.dataTransfer?.files?.[0]; if (f) handleSuFile(f); });
+  async function handleSuFile(file) {
+    $('su-file-name').textContent = `올린 파일: ${file.name}`;
     $('su-result').hidden = true; suPlan = null;
     let table;
     try { table = await readSheet(file); } catch (e) { uiAlert(e.message || '파일을 읽지 못했습니다.'); return; }
@@ -4276,7 +4285,8 @@
     const bad = rows.filter((r) => r.errs.length);
     const okN = rows.length - bad.length;
     suPlan = { items, okN };
-    $('su-file-info').innerHTML = `<b>${esc(file.name)}</b> · ${groups.size}개 점포 · ${rows.length}명 · ${dates[0].slice(5).replace('-', '/')}~${dates[dates.length - 1].slice(5).replace('-', '/')} · 바뀌는 칸 ${items.length.toLocaleString()}개`;
+    $('su-file-info').className = `msg ${bad.length ? 'warn' : 'ok'}`;
+    $('su-file-info').textContent = `${groups.size}개 점포 · ${rows.length}명 · ${dates[0].slice(5).replace('-', '/')}~${dates[dates.length - 1].slice(5).replace('-', '/')} · 바뀌는 칸 ${items.length.toLocaleString()}개${bad.length ? ` · 오류 ${bad.length}명` : ''}`;
     $('su-list').innerHTML = [...groups.entries()].map(([n, g]) => `<tr><td>${esc(n)}</td><td>${g.people}명</td><td>${g.work}</td><td>${g.off}</td><td class="${g.err ? 'su-bad' : ''}">${g.err}</td><td>${g.err ? `<span class="su-chip err">오류 ${g.err}명</span>` : '<span class="su-chip ok">확인 완료</span>'}</td></tr>`).join('');
     $('su-errs').hidden = !bad.length;
     $('su-errs').innerHTML = bad.slice(0, 100).map((r) => `<div><b>${r.line}줄 · ${esc(r.br)} · ${esc(r.name || r.lid)}</b> ${esc(r.errs.slice(0, 3).join(', '))}${r.errs.length > 3 ? ` 외 ${r.errs.length - 3}건` : ''}</div>`).join('') + (bad.length > 100 ? `<div>… 외 ${bad.length - 100}명</div>` : '');
@@ -4285,8 +4295,8 @@
     if (okN && !items.length) $('su-save').textContent = '바뀐 일정 없음';
     $('su-msg').hidden = true;
     $('su-result').hidden = false;
-  });
-  $('su-retry').addEventListener('click', () => { $('su-file').value = ''; $('su-result').hidden = true; suPlan = null; $('su-file').click(); });
+  }
+  $('su-retry').addEventListener('click', () => { $('su-result').hidden = true; suPlan = null; $('su-file-name').textContent = ''; });
   $('su-save').addEventListener('click', async () => {
     if (!suPlan?.items.length) return;
     const btn = $('su-save'); btn.disabled = true;

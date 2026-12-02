@@ -1327,10 +1327,11 @@ html.tY.tR #login-view::before { display: none !important; content: none !import
 .sch-palette .tp.sk-clear.on { border-color: #111; }
 .sk0 { background: #FFF1C7; } .sk1 { background: #DFF0E3; } .sk2 { background: #FFE4D0; } .sk3 { background: #FFE6E2; } .sk4 { background: #E4EEFB; } .sk5 { background: #EDE7FB; } .sk-x { background: #F3EEEA; } .sk-off { background: #eeeeee; color: #888; }
 .sch-gridwrap { overflow-x: auto; }
-table.sch-grid { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 760px; }
+table.sch-grid { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 760px; table-layout: fixed; }
+.sch-grid th.who, .sch-grid td.who { width: 130px; }
 .sch-grid th { font-size: 12.5px; color: #888; font-weight: 700; padding: 8px 4px; text-align: center; border-bottom: 1px solid #eee7e3; background: none; }
 .sch-grid th b { display: block; font-size: 16px; color: #222; margin-top: 2px; }
-.sch-grid th.today { color: #E30613; } .sch-grid th.today b { display: inline-block; background: #E30613; color: #fff; border-radius: 999px; padding: 1px 9px; }
+.sch-grid th.today { color: #E30613; } .sch-grid th.today b { display: table; margin: 2px auto 0; background: #E30613; color: #fff; border-radius: 999px; padding: 0 9px; }
 .sch-grid th.sat b { color: #4a78c9; } .sch-grid th.sun b { color: #E30613; }
 .sch-grid th.who { text-align: left; }
 .sch-grid td { padding: 5px 4px; border-bottom: 1px solid #f4efec; vertical-align: top; }
