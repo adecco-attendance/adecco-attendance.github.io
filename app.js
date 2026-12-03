@@ -690,7 +690,6 @@
     navRecord(); // 뒤로 가기 기록
     if (sub === 'today' || sub === 'personal' || sub === 'daily') initAdmin(); // 처음엔 전부 불러오고, 이후엔 조용히 갱신
     if (sub === 'schedule') schOpen();       // 근무 일정
-    if (sub === 'sched-upload') suOpen();    // 근무 일정 업로드
     if (sub === 'overtime') {
       // 이미 한 번 불러왔으면 화면은 그대로 두고 조용히 갱신, 처음이면 바로 조회
       if (adminLoaded) { loadOvertimeAdmin(otLoaded); loadOtBadge(); }
@@ -2632,6 +2631,14 @@
   const isMgrRow = (s) => s.is_admin || s.is_region_manager; // 매니저 계정 (권역 매니저는 고칠 수 없음)
 
   // 직원 관리
+  const staffOpen = new Set(); // 휴대폰 요약 카드에서 펼쳐 둔 직원 (다시 그려도 유지)
+  $('staff-list').addEventListener('click', (e) => {
+    const td = e.target.closest('td.m-sum');
+    if (!td || e.target.closest('button, input, select')) return;
+    const tr = td.parentElement;
+    tr.classList.toggle('open');
+    if (tr.classList.contains('open')) staffOpen.add(tr.dataset.id); else staffOpen.delete(tr.dataset.id);
+  });
   function renderStaff() {
     if (!me) return;
     const fb = $('s-branch').value;
@@ -2661,8 +2668,11 @@
       const mb = mgrBranches.get(s.id);
       const mbInfo = isHQ() && s.is_region_manager && !s.is_admin
         ? `<button type="button" class="btn small mb-btn" data-mb>담당 점포 ${mb?.size || 0}곳</button>` : '';
+      // 휴대폰: 2줄 요약 카드(이름·점포 / 권한·아이디·상태), 누르면 나머지 칸 펼침 (2026-12-03)
+      const roleTxt = (ROLES.find(([v]) => v === roleOf(s)) || [, ''])[1];
+      const stTxt = statusKnown ? (active ? '<span class="status-on">사용 중</span>' : '<span class="status-off">비활성</span>') : '';
       return `
-      <tr data-id="${s.id}" class="${active ? '' : 'inactive'}">
+      <tr data-id="${s.id}" class="rec ${active ? '' : 'inactive'}${staffOpen.has(s.id) ? ' open' : ''}">
         <td>${self || locked ? '' : `<input type="checkbox" class="s-check" ${staffChecked.has(s.id) ? 'checked' : ''}>`}</td>
         <td><input type="text" value="${esc(s.name)}" maxlength="30" data-field="name" ${dis}></td>
         <td><select data-field="branch_id" ${dis}>${branchOptions({ current: s.branch_id, onlyActive: true })}</select>${supportTags(s.id)}</td>
@@ -2677,9 +2687,10 @@
           ${locked ? '<span class="muted small">총괄 매니저만 수정</span>' : `
           <button class="btn small" data-save>저장</button>
           <button class="btn small" data-reset>비밀번호 초기화</button>
-          ${self ? '' : `<button class="btn small" data-toggle="${active ? 'off' : 'on'}">${active ? '비활성화' : '다시 사용'}</button>`}
-          ${!self && statusKnown && !active ? '<button class="btn small danger-outline" data-delete>삭제</button>' : ''}`}
+          ${self || active ? '' : '<button class="btn small" data-toggle="on">다시 사용</button>'}
+          ${self ? '' : '<button class="btn small danger-outline" data-retire>퇴사 처리</button>'}`}
         </td>
+        ${mSum(`<b>${esc(s.name)}</b><span class="ms-sub">${esc(branchName(s.branch_id))}</span>`, `${esc(roleTxt)} · ${esc(loginIdOf(s.email))}`, stTxt)}
       </tr>`;
     }).join('') || `<tr><td colspan="${FEATURE_JOB_GROUPS ? 11 : 10}" class="empty">${q ? `"${esc(q)}"에 해당하는 직원이 없습니다.` : '직원이 없습니다.'}</td></tr>`;
     renderJobGroups();
@@ -3090,6 +3101,27 @@
 
   // 비밀번호 초기화 / 비활성화
   let resetTarget = null;
+  let retireTarget = null;
+  $('retire-cancel').addEventListener('click', () => $('retire-dialog').close());
+  $('retire-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const s = retireTarget;
+    const d = $('retire-date').value;
+    if (!s) return;
+    if (!d) return showError($('retire-error'), '퇴사일을 선택하세요.');
+    const btn = e.submitter; btn.disabled = true;
+    try {
+      await staffApi({ action: 'retire', user_id: s.id, retire_date: d });
+      $('retire-dialog').close();
+      await Promise.all([loadStaff(), loadAuthStatus()]);
+      renderStaff();
+      uiAlert(`${s.name}님을 퇴사 처리했습니다. (퇴사일 ${d})\n근태 기록은 보존되며 [퇴사자 관리]에서 볼 수 있습니다.`);
+    } catch (err) {
+      showError($('retire-error'), err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
   $('staff-list').addEventListener('click', async (e) => {
     const tr = e.target.closest('tr[data-id]');
     if (!tr) return;
@@ -3102,6 +3134,13 @@
       $('reset-form').reset();
       showError($('reset-error'), '');
       $('reset-dialog').showModal();
+    } else if (e.target.matches('[data-retire]')) {
+      // 퇴사 처리 (2026-12-03): 퇴사일을 고르면 로그인 차단 + 계정 삭제 + 퇴사자 관리로 이동 (근태 기록은 보존)
+      retireTarget = s;
+      $('retire-title').textContent = `퇴사 처리 - ${s.name}`;
+      $('retire-date').value = ymd(new Date());
+      showError($('retire-error'), '');
+      $('retire-dialog').showModal();
     } else if (e.target.matches('[data-delete]')) {
       const typed = await uiPrompt(
         `${s.name} 계정을 삭제합니다.\n\n` +
@@ -3147,7 +3186,10 @@
     try {
       await staffApi({ action: 'reset_password', user_id: resetTarget.id, password: $('reset-pw').value });
       $('reset-dialog').close();
-      uiAlert(`${resetTarget.name}님의 비밀번호를 초기화했습니다.`);
+      // 비밀번호를 초기화하면 그 직원의 모든 기기 로그인도 끊음 (2026-12-03 사용자 요청)
+      const { error: le } = await sb.rpc('force_logout', { p_user_ids: [resetTarget.id] });
+      uiAlert(`${resetTarget.name}님의 비밀번호를 초기화했습니다.\n${le ? `로그인은 끊지 못했습니다. (${errMsg(le)})` : '로그인되어 있던 기기는 1분 안에 로그아웃됩니다.'}`);
+      if (!le) { await loadSessions(); renderStaff(); }
     } catch (err) {
       showError($('reset-error'), err.message);
     } finally {
@@ -3205,7 +3247,8 @@
         <td>${avName(s.name)}</td>
         <td>${esc(branchName(s.branch_id))}</td>
         <td>${esc(loginIdOf(s.email))}</td>
-        <td class="num">${ymd(s.deleted_at)}</td>
+        <td class="num">${s.retired_on || '-'}</td>
+        <td class="num">${ymd(s.deleted_at)} ${hm(s.deleted_at)}</td>
         <td class="num">${period}</td>
         <td class="num">${info ? `${Number(info.att_count).toLocaleString()}건` : '-'}</td>
         <td class="num">${info ? `${Number(info.ot_count).toLocaleString()}건` : '-'}</td>
@@ -3214,7 +3257,7 @@
           ${isHQ() ? `<button class="btn small danger-outline" data-rpurge ${known ? '' : 'disabled'}>영구 삭제</button>` : ''}
         </td>
       </tr>`;
-    }).join('') || `<tr><td colspan="8" class="empty">${staff.some((s) => s.deleted_at) ? '조건에 맞는 퇴사자가 없습니다.' : '퇴사 처리된 직원이 없습니다.'}</td></tr>`;
+    }).join('') || `<tr><td colspan="9" class="empty">${staff.some((s) => s.deleted_at) ? '조건에 맞는 퇴사자가 없습니다.' : '퇴사 처리된 직원이 없습니다.'}</td></tr>`;
   }
   $('r-branch').addEventListener('change', renderRetired);
   $('r-search').addEventListener('input', renderRetired);
@@ -4092,10 +4135,14 @@
     const show = schPick === 'all' || !schCanEdit() ? schBranches() : schBranches().filter((b) => String(b.id) === schPick);
     schTemplate(shiftDate(schWeek, 3).slice(0, 7), show.map((b) => b.id), false);
   });
-  $('sch-upload-go').addEventListener('click', () => {
+  // [엑셀 업로드]: 근무 일정 화면 안에서 일괄 등록 칸을 열고 닫음 (2026-12-03, 관리자 메뉴 별도 탭에서 옮김)
+  $('sch-upload-go').addEventListener('click', async () => {
+    const box = $('sch-upload');
+    if (!box.hidden) { box.hidden = true; return; }
     $('su-month').value = shiftDate(schWeek, 3).slice(0, 7);
-    document.querySelector('.topbar .tab[data-view="hq"]')?.click();
-    document.querySelector('#admin-view .subtabs[data-for="hq"] [data-sub="sched-upload"]')?.click();
+    box.hidden = false;
+    await suOpen();
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
   // ---- 칸 수정 창 ----
@@ -4289,7 +4336,7 @@
     await Promise.all([loadBase(), shiftTypes.length ? null : loadShiftTypes()]);
     if (!$('su-month').value) $('su-month').value = ymd(new Date()).slice(0, 7);
     const all = scopeBranches().filter((b) => b.is_active);
-    const cur = $('su-branch').value;
+    const cur = schPick; // 근무표 위에서 고른 점포(전체/특정 점포)를 기본으로
     $('su-branch').innerHTML = `<option value="all">전체 (${isRegion() ? '담당 ' : ''}${all.length}곳)</option>${all.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}`;
     if ([...$('su-branch').options].some((o) => o.value === cur)) $('su-branch').value = cur;
   }

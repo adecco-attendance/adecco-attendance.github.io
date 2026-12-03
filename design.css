@@ -1472,3 +1472,7 @@ dialog.log-dialog { width: min(1100px, 96vw); max-width: 96vw; }
   #admin-view .st-toggle.on span { transform: rotate(180deg); }
   #admin-view .st-toggle.dot::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #E30613; margin-left: 4px; }
 }
+/* 근무 일정 탭 안의 일괄 등록 칸 (2026-12-03) */
+.sch-upload { background: #faf8f6; border-radius: 18px; padding: 16px 18px; margin: 0 0 16px; }
+.sch-upload[hidden] { display: none; }
+.sch-up-h { margin: 0 0 10px; font-size: 16px; }

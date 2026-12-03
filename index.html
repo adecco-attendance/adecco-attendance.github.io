@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="style.css">
   <!-- 화면 디자인 (2026-11-23, 시안 D): 글꼴 Pretendard + 사이드바 레이아웃. 되돌리려면 아래 두 줄과 design.js 줄을 지우면 됨 -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="design.css?v=20261203i">
+  <link rel="stylesheet" href="design.css?v=20261203m">
 </head>
 <body>
   <div id="config-warning" class="banner" hidden>
@@ -259,7 +259,6 @@
         <button class="subtab active" data-sub="staff">직원 목록</button>
         <button class="subtab" data-sub="support">지원 근무</button>
         <button class="subtab" data-sub="staff-add">직원 등록</button>
-        <button class="subtab" data-sub="sched-upload">근무 일정 일괄 등록</button>
         <button class="subtab feat-job" data-sub="job">직원 분류</button>
         <button class="subtab" data-sub="branches">점포 관리</button>
         <button class="subtab" data-sub="retired">퇴사자 관리<span id="retired-badge" class="ot-badge muted-badge" hidden></span></button>
@@ -311,24 +310,9 @@
             <button type="button" class="btn small primary sch-mgr" id="sch-upload-go">엑셀 업로드</button>
           </div>
         </div>
-        <div id="sch-bf" class="sch-bf sch-mgr"></div>
-        <div class="sch-week">
-          <button type="button" class="sch-nav" id="sch-prev" aria-label="이전 주">‹</button>
-          <b id="sch-range"></b>
-          <button type="button" class="sch-nav" id="sch-next" aria-label="다음 주">›</button>
-          <button type="button" class="btn small ghost" id="sch-this">이번 주</button>
-        </div>
-        <div id="sch-kpi" class="kpi-row auto sch-mgr"></div>
-        <div class="sch-layout">
-          <div id="sch-palette" class="sch-palette sch-mgr"></div>
-          <div class="sch-gridwrap"><table class="sch-grid" id="sch-grid"></table></div>
-        </div>
-        <div id="sch-day" class="sch-day"></div>
-      </div>
-
-      <!-- 근무 일정 업로드 (총괄·권역 매니저): 여러 점포를 엑셀 한 파일로. 화면 모양은 직원 일괄 등록과 같게 (2026-12-02) -->
-      <div id="sub-sched-upload" class="card" data-group="sched-upload" hidden>
-        <div class="card-head"><h2>근무 일정 일괄 등록</h2></div>
+        <!-- 근무 일정 일괄 등록 (총괄·권역 매니저, [엑셀 업로드]로 열고 닫음, 2026-12-03 근무 일정 탭 안으로 옮김) -->
+        <div id="sch-upload" class="sch-upload" hidden>
+          <h3 class="sch-up-h">근무 일정 일괄 등록</h3>
         <div class="filters su-row">
           <label>월 <input type="month" id="su-month"></label>
           <label>점포 <select id="su-branch"></select></label>
@@ -359,7 +343,22 @@
             <button type="button" class="btn ghost" id="su-retry">닫기</button>
           </div>
         </div>
+        </div>
+        <div id="sch-bf" class="sch-bf sch-mgr"></div>
+        <div class="sch-week">
+          <button type="button" class="sch-nav" id="sch-prev" aria-label="이전 주">‹</button>
+          <b id="sch-range"></b>
+          <button type="button" class="sch-nav" id="sch-next" aria-label="다음 주">›</button>
+          <button type="button" class="btn small ghost" id="sch-this">이번 주</button>
+        </div>
+        <div id="sch-kpi" class="kpi-row auto sch-mgr"></div>
+        <div class="sch-layout">
+          <div id="sch-palette" class="sch-palette sch-mgr"></div>
+          <div class="sch-gridwrap"><table class="sch-grid" id="sch-grid"></table></div>
+        </div>
+        <div id="sch-day" class="sch-day"></div>
       </div>
+
       <!-- 개인별 근무현황 -->
       <div id="sub-personal" class="card" data-group="personal" hidden>
         <div class="card-head">
@@ -597,7 +596,7 @@
         </div>
         <div class="table-wrap">
           <table class="stack">
-            <thead><tr><th>이름</th><th>마지막 소속</th><th>아이디</th><th>퇴사 처리일</th><th>근무 기간</th><th>출퇴근 기록</th><th>초과근무</th><th>관리</th></tr></thead>
+            <thead><tr><th>이름</th><th>마지막 소속</th><th>아이디</th><th>퇴사일</th><th>퇴사 처리</th><th>근무 기간</th><th>출퇴근 기록</th><th>초과근무</th><th>관리</th></tr></thead>
             <tbody id="retired-list"></tbody>
           </table>
         </div>
@@ -650,6 +649,21 @@
         <span class="spacer"></span>
         <button type="button" class="btn" id="reset-cancel">취소</button>
         <button type="submit" class="btn primary">초기화</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- (매니저) 퇴사 처리: 퇴사일 입력 → 로그인 차단·계정 삭제·퇴사자 관리로 (2026-12-03) -->
+  <dialog id="retire-dialog">
+    <form id="retire-form" method="dialog" class="dialog-body" autocomplete="off">
+      <h3 id="retire-title">퇴사 처리</h3>
+      <label>퇴사일 <input type="date" id="retire-date" required></label>
+      <p class="muted small">로그인이 바로 막히고 계정이 삭제됩니다. 이름과 근태 기록은 [퇴사자 관리]에 보존됩니다.</p>
+      <p id="retire-error" class="error" hidden></p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="retire-cancel">취소</button>
+        <button type="submit" class="btn danger">퇴사 처리</button>
       </div>
     </form>
   </dialog>
@@ -882,7 +896,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js?v=20261202b"></script>
-  <script src="app.js?v=20261203g"></script>
+  <script src="app.js?v=20261203m"></script>
   <script src="design.js?v=20261203i"></script>
 </body>
 </html>
