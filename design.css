@@ -1453,3 +1453,11 @@ dialog.log-dialog { width: min(1100px, 96vw); max-width: 96vw; }
 #h-clock-slot .ssched { display: none !important; }
 /* 슈퍼바이저 휴대폰: '내 출퇴근'을 '오늘 출퇴근' 위로 (2026-12-03 사용자, PC 배치는 그대로) */
 @media (max-width: 900px) { .hgrid > .h-me.has-clock { order: 0; } }
+
+/* 슈퍼바이저 홈 '내 출퇴근' 칸 아래 본인 근태 수정 요청 (2026-12-03) */
+.h-myfix { margin-top: 14px; padding-top: 12px; border-top: 1px solid #f2ece9; }
+.h-myfix[hidden] { display: none; }
+.h-myfix-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.h-myfix-head b { font-size: 14px; }
+.h-myfix-head .hbtn { margin-left: auto; cursor: pointer; }
+.h-myfix .hbtn { cursor: pointer; }#h-myfix-n:empty { display: none !important; }

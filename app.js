@@ -1051,7 +1051,8 @@
   // ---- 일반 사용자 홈 '근태 수정 요청' 칸 (2026-12-03): 최근 기록 [수정 요청] · [+ 출퇴근 누락 신청] · 최근 신청 상태 ----
   let sFixRecs = [];
   async function loadStaffFix() {
-    if (!me || isMgr() || isManager()) return;
+    if (!me || isMgr()) return;
+    if (isManager()) return loadSupFix(); // 슈퍼바이저는 홈 '내 출퇴근' 칸 아래 작은 목록
     const today = ymd(new Date());
     const [att, fx] = await Promise.all([
       sb.from('attendance').select('id, work_date, clock_in, clock_out').eq('user_id', me.id)
@@ -1073,6 +1074,32 @@
         <div class="hot-b">${otStatusTag(f.status)}</div>
       </div>`).join('') : '';
   }
+  // 슈퍼바이저 홈 '내 출퇴근' 칸 아래: 본인 최근 기록 [수정 요청] · [+ 출퇴근 누락 신청] (2026-12-03)
+  async function loadSupFix() {
+    const box = $('h-myfix');
+    box.hidden = false;
+    const today = ymd(new Date());
+    const [att, fx] = await Promise.all([
+      sb.from('attendance').select('id, work_date, clock_in, clock_out').eq('user_id', me.id)
+        .gte('work_date', shiftDate(today, -7)).lte('work_date', today).order('work_date', { ascending: false }).order('id'),
+      sb.from('attendance_fix_requests').select('id, attendance_id, status').eq('user_id', me.id).eq('status', 'pending'),
+    ]);
+    sFixRecs = att.data || [];
+    const pend = fx.error ? [] : fx.data || [];
+    $('h-myfix-n').textContent = pend.length ? `대기 ${pend.length}건` : '';
+    $('h-myfix-recs').innerHTML = sFixRecs.slice(0, 3).map((r) => `<div class="hot">
+        <div class="hot-i"><b>${dateLabel(r.work_date)}</b><span>출근 ${hm(r.clock_in)} · 퇴근 ${r.clock_out ? hm(r.clock_out) : '없음'}</span></div>
+        <div class="hot-b">${pend.some((f) => f.attendance_id === r.id) ? '<span class="tag-open">수정 요청 중</span>' : `<button type="button" class="hbtn" data-sfix="${r.id}">수정 요청</button>`}</div>
+      </div>`).join('') || '<p class="hempty">최근 7일 출퇴근 기록이 없습니다.</p>';
+  }
+  $('h-myfix').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    e.stopPropagation();
+    if (b.id === 'h-myfix-add') return openFix(null);
+    const id = b.dataset.sfix;
+    if (id) openFix(sFixRecs.find((r) => String(r.id) === id));
+  });
   $('s-fix-card').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -1738,6 +1765,7 @@
       $('h-me-out').textContent = m?.clock_out ? hm(m.clock_out) : '-';
       $('h-me-st').textContent = !m ? '아직 출근 전입니다' : m.clock_out ? '오늘 근무를 마쳤습니다' : '근무 중입니다';
       $('h-me-st').className = `hme-st ${!m ? 'pre' : m.clock_out ? 'done' : 'on'}`;
+      loadSupFix(); // 내 근태 수정 요청
     }
     // 초과근무 승인 대기 (본인 신청은 총괄이 처리하므로 슈퍼바이저·권역 매니저 화면에서는 버튼 없음)
     homeOt = (ot.data || []).filter((q) => inScope(q.branch_id));
