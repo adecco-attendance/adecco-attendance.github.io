@@ -1461,3 +1461,14 @@ dialog.log-dialog { width: min(1100px, 96vw); max-width: 96vw; }
 .h-myfix-head b { font-size: 14px; }
 .h-myfix-head .hbtn { margin-left: auto; cursor: pointer; }
 .h-myfix .hbtn { cursor: pointer; }#h-myfix-n:empty { display: none !important; }
+
+/* 휴대폰 작은 탭 줄 (2026-12-03): 여러 줄로 줄바꿈, 첫 줄만 보이고 아래 ▾ 로 나머지 펼침 (PC는 그대로) */
+.st-toggle { display: none; }
+@media (max-width: 900px) {
+  html body.dlayout #admin-view .subtabs[data-for]:not([hidden]) { flex-wrap: wrap !important; overflow: hidden !important; max-height: 50px !important; margin-bottom: 4px !important; }
+  html body.dlayout #admin-view .subtabs[data-for].open:not([hidden]) { max-height: none !important; }
+  #admin-view .st-toggle:not([hidden]) { display: flex; align-items: center; justify-content: center; position: relative; width: 100%; height: 30px; margin: 0 0 10px; border: 0; background: transparent; color: #444; font: inherit; font-size: 22px; cursor: pointer; }
+  #admin-view .st-toggle span { display: inline-block; transition: transform .15s; }
+  #admin-view .st-toggle.on span { transform: rotate(180deg); }
+  #admin-view .st-toggle.dot::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #E30613; margin-left: 4px; }
+}

@@ -184,6 +184,34 @@
     if (tabs) obs.observe(tabs, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'], childList: true, characterData: true });
     buildTopNav();
   }
-  const init = () => { setup(); setupLogin(); setupShopl(); setupTopNav(); };
+  // 휴대폰 작은 탭 줄 (2026-12-03): 옆으로 밀지 않고 여러 줄로. 첫 줄만 보이고, 아래 ▾ 를 누르면 나머지 줄이 펼쳐짐 (PC는 그대로)
+  //  고른 탭이 첫 줄에 없으면 펼친 채로 보여 줌
+  function setupSubToggle() {
+    const mobile = () => window.matchMedia('(max-width: 900px)').matches;
+    const rows = [...document.querySelectorAll('#admin-view .subtabs')];
+    const update = (row, b) => {
+      if (row.hidden || !mobile()) { b.hidden = true; return; }
+      const tabs = [...row.querySelectorAll('.subtab')].filter((t) => !t.hidden && getComputedStyle(t).display !== 'none');
+      const top0 = tabs[0]?.offsetTop ?? 0;
+      const extra = tabs.filter((t) => t.offsetTop > top0 + 4);
+      b.hidden = !extra.length;
+      if (!row.classList.contains('open') && extra.some((t) => t.classList.contains('active'))) row.classList.add('open');
+      b.classList.toggle('on', row.classList.contains('open'));
+      b.classList.toggle('dot', !row.classList.contains('open') && extra.some((t) => { const g = t.querySelector('.ot-badge'); return g && !g.hidden && !g.classList.contains('muted-badge'); }));
+    };
+    rows.forEach((row) => {
+      if (row.nextElementSibling?.classList.contains('st-toggle')) return;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'st-toggle'; b.setAttribute('aria-label', '메뉴 더 보기'); b.hidden = true;
+      b.innerHTML = '<span>▾</span>';
+      row.after(b);
+      b.addEventListener('click', () => { row.classList.toggle('open'); update(row, b); });
+      const run = () => requestAnimationFrame(() => update(row, b));
+      new MutationObserver(run).observe(row, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'], childList: true, characterData: true });
+      window.addEventListener('resize', run);
+      run();
+    });
+  }
+  const init = () => { setup(); setupLogin(); setupShopl(); setupTopNav(); setupSubToggle(); };
   if (document.readyState !== 'loading') init(); else document.addEventListener('DOMContentLoaded', init);
 })();
