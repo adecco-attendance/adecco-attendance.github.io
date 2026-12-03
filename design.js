@@ -127,7 +127,7 @@
     const cc = document.querySelector('.clock-card');
     if (cc && !cc.querySelector('.sclock')) {
       const box = document.createElement('div'); box.className = 'sclock';
-      ['now-date', 'now-time', 'status-row', 'status-badge', 'clock-buttons'].forEach((k) => {
+      ['now-date', 'now-time', 'status-row', 'status-badge', 'clock-buttons', 'qr-clock-buttons'].forEach((k) => {
         const el = document.getElementById(k) || cc.querySelector('.' + k);
         if (el) box.appendChild(el);
       });

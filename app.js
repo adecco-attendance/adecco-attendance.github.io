@@ -349,6 +349,9 @@
     if (worker && !isManager()) $('s-clock-slot').append(cc);
     else if (isManager()) { $('h-clock-slot').append(cc); meCard.classList.add('has-clock'); meCard.removeAttribute('data-go'); }
     else $('employee-view').prepend(cc);
+    // 슈퍼바이저 홈 배너: [OO점 QR] (2026-12-03)
+    $('h-qr-btn').hidden = !isManager();
+    if (isManager()) $('h-qr-btn').textContent = `📱 ${me.branch?.name || '점포'} QR`;
     switchTab(!$('home-tab').hidden ? 'home' : worker ? 'employee' : 'admin');
     showView('app');
     checkSession();
@@ -776,6 +779,9 @@
     const off = !!mySched.get(ymd(new Date()))?.is_off;
     $('clock-in-btn').disabled = !(canIn && ok) || early || off;
     $('clock-out-btn').disabled = !(canOut && ok);
+    // QR 출퇴근 버튼은 항상 보임 (위치와 무관, 2026-12-03 사용자) — 출근 가능 시각·휴무 규칙은 같음
+    $('qr-in-btn').disabled = !canIn || early || off;
+    $('qr-out-btn').disabled = !canOut;
     // 안내 문구는 띄우지 않음 (2026-12-03 사용자) — #clock-early 는 숨긴 채 '대기 중' 표시로만 씀
     const el = $('clock-early');
     if (el) { el.hidden = true; el.dataset.wait = early ? '1' : ''; }
@@ -915,17 +921,21 @@
   // 앞선 시도가 실제로는 서버에 반영된 경우 (응답만 못 받음)
   const alreadyDone = (fn, error) => (fn === 'clock_in'
     ? /이미 출근 등록/.test(error?.message || '')
-    : /퇴근할 출근 기록이 없습니다/.test(error?.message || ''));
+    : /출근 기록이 없습니다/.test(error?.message || ''));
 
-  async function doClock(fn, label) {
-    if (!gpsAllowed()) return setMsg('점포 반경 안에서만 출퇴근할 수 있습니다.', 'err');
-    if (!await uiConfirm(`${label} 하시겠습니까?`)) return;
-    $('clock-in-btn').disabled = true; $('clock-out-btn').disabled = true;
+  // qr: QR로 찍은 경우 그 값 (위치 확인 대신 서버가 오늘 점포 QR인지 검사)
+  async function doClock(fn, label, qr) {
+    if (!qr) {
+      if (!gpsAllowed()) return setMsg('위치 정보가 올바르지 않습니다.', 'err');
+      if (!await uiConfirm(`${label} 하시겠습니까?`)) return;
+    }
+    ['clock-in-btn', 'clock-out-btn', 'qr-in-btn', 'qr-out-btn'].forEach((id) => { $(id).disabled = true; });
     setMsg('');
-    const args = branchLoc() && geo.status === 'ok' ? { p_lat: geo.lat, p_lng: geo.lng } : {};
+    const args = qr ? { p_qr: qr } : branchLoc() && geo.status === 'ok' ? { p_lat: geo.lat, p_lng: geo.lng } : {};
     const MAX = 4;
     let data = null;
     let error = null;
+    let errStatus = 0; // 서버가 거절한 이유(반경 밖·휴무 등)를 통신 오류로 착각하지 않도록 응답 코드를 같이 보관
     let done = false;
     showBusy(`${label} 처리 중`, '처리가 지연되고 있습니다.\n화면을 닫거나 다시 누르지 말고\n기다려 주세요.');
     try {
@@ -938,7 +948,7 @@
         finally { clearTimeout(timer); }
         if (!res.error) { data = res.data; done = true; break; }
         if (attempt > 1 && alreadyDone(fn, res.error)) { done = true; break; }
-        if (attempt === MAX || !retryable(res)) { error = res.error; break; }
+        if (attempt === MAX || !retryable(res)) { error = res.error; errStatus = res.status || 0; break; }
         $('busy-text').dataset.retry = '1';
         $('busy-text').textContent = `접속이 원활하지 않아\n자동으로 다시 시도합니다. (${attempt}/${MAX - 1})\n화면을 닫지 말고 기다려 주세요.`;
         await sleep(1000 * attempt + Math.random() * 2000); // 동시에 몰리지 않도록 조금씩 흩어서 재시도
@@ -953,14 +963,144 @@
       setMsg(`${label} 완료${t ? ` (${hm(t)})` : ''}`, 'ok');
     } else if (/로그아웃된 기기/.test(error?.message || '')) {
       return kickedOut();
+    } else if (/^출근은 .*부터 할 수 있습니다/.test(error?.message || '')) {
+      // 근무 시작 2분 전: 문구 없이 버튼만 꺼진 상태로 (2026-12-03 사용자)
+      setMsg('');
     } else {
-      setMsg(retryable({ error }) ? `${label}이 처리되지 않았습니다.\n인터넷 연결을 확인한 뒤 다시 눌러 주세요.` : errMsg(error), 'err');
+      setMsg(retryable({ error, status: errStatus }) ? `${label}이 처리되지 않았습니다.\n인터넷 연결을 확인한 뒤 다시 눌러 주세요.` : errMsg(error), 'err');
     }
     loadMyRecords();
     loadMyOvertime();
   }
   $('clock-in-btn').addEventListener('click', () => doClock('clock_in', '출근'));
   $('clock-out-btn').addEventListener('click', () => doClock('clock_out', '퇴근'));
+
+  // ---------------------------------------------------------------
+  //  점포 QR 출퇴근 (2026-12-03)
+  //   슈퍼바이저 홈 [OO점 QR] → 그날(KST) 점포 QR 전체 화면 (00시에 모든 점포가 함께 바뀜, 서버 my_branch_qr)
+  //   직원 [QR로 출근]·[QR로 퇴근] → 앱 안 카메라로만 인식 (저장된 사진을 고르는 기능 없음)
+  // ---------------------------------------------------------------
+  const scriptOnce = {};
+  function loadScriptOnce(src, test, failMsg) {
+    if (test()) return Promise.resolve();
+    if (scriptOnce[src]) return scriptOnce[src];
+    scriptOnce[src] = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = () => resolve();
+      s.onerror = () => { delete scriptOnce[src]; reject(new Error(failMsg)); };
+      document.head.appendChild(s);
+    });
+    return scriptOnce[src];
+  }
+  const loadJsQR = () => loadScriptOnce('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js', () => !!window.jsQR, 'QR 인식 도구를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
+  const loadQrGen = () => loadScriptOnce('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js', () => !!window.qrcode, 'QR을 만들지 못했습니다. 인터넷 연결을 확인하세요.');
+
+  // ---- 직원: 카메라로 QR 찍기 ----
+  let scan = null; // { stream, raf, fn, label }
+  function stopScan() {
+    if (!scan) return;
+    cancelAnimationFrame(scan.raf);
+    scan.stream?.getTracks().forEach((t) => t.stop());
+    $('qr-video').srcObject = null;
+    $('qr-scan').hidden = true;
+    scan = null;
+  }
+  async function openScan(fn, label) {
+    if (!navigator.mediaDevices?.getUserMedia) return uiAlert('이 브라우저에서는 카메라를 쓸 수 없습니다. 휴대폰의 기본 브라우저(크롬·사파리)로 접속해 주세요.');
+    $('qr-scan-title').textContent = `QR ${label}`;
+    $('qr-scan').hidden = false;
+    scan = { fn, label, raf: 0, stream: null };
+    let stream;
+    try {
+      [stream] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }),
+        loadJsQR(),
+      ]);
+    } catch (e) {
+      stopScan();
+      return uiAlert(/NotAllowed|Permission/i.test(e?.name || e?.message || '')
+        ? '카메라 권한이 꺼져 있습니다. 휴대폰 설정에서 이 사이트의 카메라 권한을 허용해 주세요.'
+        : (e?.message && /QR/.test(e.message) ? e.message : '카메라를 켜지 못했습니다.'));
+    }
+    if (!scan) { stream.getTracks().forEach((t) => t.stop()); return; } // 그사이 닫음
+    scan.stream = stream;
+    const v = $('qr-video');
+    v.srcObject = stream;
+    try { await v.play(); } catch (e) { /* 자동 재생 실패해도 프레임은 읽힘 */ }
+    const cv = document.createElement('canvas');
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    const tick = () => {
+      if (!scan) return;
+      if (v.readyState >= 2 && v.videoWidth) {
+        const w = Math.min(640, v.videoWidth);
+        const h = Math.round(v.videoHeight * (w / v.videoWidth));
+        cv.width = w; cv.height = h;
+        ctx.drawImage(v, 0, 0, w, h);
+        const code = window.jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
+        if (code?.data && code.data.startsWith('ADQR:')) {
+          const { fn: f, label: l } = scan;
+          stopScan();
+          doClock(f, l, code.data);
+          return;
+        }
+      }
+      scan.raf = requestAnimationFrame(tick);
+    };
+    scan.raf = requestAnimationFrame(tick);
+  }
+  $('qr-in-btn').addEventListener('click', () => openScan('clock_in', '출근'));
+  $('qr-out-btn').addEventListener('click', () => openScan('clock_out', '퇴근'));
+  $('qr-scan-close').addEventListener('click', stopScan);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopScan(); });
+
+  // ---- 슈퍼바이저: 점포 QR 띄우기 ----
+  let qrShow = null; // { date, timer, lock }
+  async function drawStoreQr() {
+    const [{ data, error }] = await Promise.all([sb.rpc('my_branch_qr'), loadQrGen()]);
+    if (error) throw error;
+    const q = window.qrcode(0, 'M');
+    q.addData(data.token);
+    q.make();
+    $('qr-show-name').textContent = data.name || '';
+    $('qr-show-img').innerHTML = q.createSvgTag({ cellSize: 8, margin: 2, scalable: true });
+    return data.date;
+  }
+  async function keepAwake() {
+    try { if (qrShow && navigator.wakeLock) qrShow.lock = await navigator.wakeLock.request('screen'); } catch (e) { /* 지원 안 하면 무시 */ }
+  }
+  function closeStoreQr() {
+    if (!qrShow) return;
+    clearInterval(qrShow.timer);
+    qrShow.lock?.release?.().catch(() => {});
+    qrShow = null;
+    $('qr-show').hidden = true;
+    $('qr-show-img').innerHTML = '';
+  }
+  async function openStoreQr() {
+    $('qr-show-name').textContent = '';
+    $('qr-show-img').innerHTML = '';
+    $('qr-show').hidden = false;
+    qrShow = { date: null, timer: 0, lock: null };
+    try {
+      qrShow.date = await drawStoreQr();
+    } catch (e) {
+      closeStoreQr();
+      if (/로그아웃된 기기/.test(e?.message || '')) return kickedOut();
+      return uiAlert(errMsg(e));
+    }
+    if (!qrShow) return;
+    keepAwake();
+    // 띄워 둔 채 00시(KST)가 지나면 새 QR로
+    qrShow.timer = setInterval(async () => {
+      if (!qrShow || ymd(new Date()) === qrShow.date) return;
+      try { qrShow.date = await drawStoreQr(); } catch (e) { /* 다음에 다시 */ }
+    }, 30000);
+  }
+  $('h-qr-btn').addEventListener('click', openStoreQr);
+  $('qr-show-close').addEventListener('click', closeStoreQr);
+  // 화면을 내렸다 다시 열면 화면 꺼짐 방지가 풀리므로 다시 요청
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && qrShow) keepAwake(); });
 
   // 화면이 다시 보일 때 상태·위치 갱신, 숨겨지면 GPS 중지(배터리 절약)
   document.addEventListener('visibilitychange', () => {
@@ -1781,7 +1921,7 @@
     if (seq !== homeSeq) return;
     const scoped = scopeBranches().filter((b) => (isManager() ? b.id === me.branch_id : true));
     $('h-scope').textContent = isHQ() ? `총괄 매니저 · 전체 점포 ${branches.filter((b) => b.is_active).length}곳`
-      : isRegion() ? `권역 매니저 · 담당 점포 ${scoped.length}곳 (${scoped.map((b) => b.name).join(', ')})`
+      : isRegion() ? `관리 점포 ${scoped.length}개` // 점포 이름은 띄우지 않음 (2026-12-03 사용자)
         : `${me.branch?.name || ''} 슈퍼바이저`;
     // 오늘 출퇴근
     const recs = (att.data || []).filter((r) => inScope(r.branch_id));
