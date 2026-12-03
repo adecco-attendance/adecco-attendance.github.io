@@ -1009,21 +1009,23 @@
   async function openScan(fn, label) {
     if (!navigator.mediaDevices?.getUserMedia) return uiAlert('이 브라우저에서는 카메라를 쓸 수 없습니다. 휴대폰의 기본 브라우저(크롬·사파리)로 접속해 주세요.');
     $('qr-scan-title').textContent = `QR ${label}`;
+    if (scan) stopScan();
     $('qr-scan').hidden = false;
-    scan = { fn, label, raf: 0, stream: null };
+    const me1 = { fn, label, raf: 0, stream: null };
+    scan = me1;
+    // QR 인식 도구를 먼저 받고 카메라를 켬 (도구를 못 받았을 때 카메라가 켜진 채 남지 않도록)
+    try { await loadJsQR(); } catch (e) { if (scan === me1) stopScan(); return uiAlert(e.message); }
+    if (scan !== me1) return; // 그사이 닫음
     let stream;
     try {
-      [stream] = await Promise.all([
-        navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }),
-        loadJsQR(),
-      ]);
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
     } catch (e) {
-      stopScan();
-      return uiAlert(/NotAllowed|Permission/i.test(e?.name || e?.message || '')
+      if (scan === me1) stopScan();
+      return uiAlert(/NotAllowed|Permission|Security/i.test(e?.name || e?.message || '')
         ? '카메라 권한이 꺼져 있습니다. 휴대폰 설정에서 이 사이트의 카메라 권한을 허용해 주세요.'
-        : (e?.message && /QR/.test(e.message) ? e.message : '카메라를 켜지 못했습니다.'));
+        : '카메라를 켜지 못했습니다.');
     }
-    if (!scan) { stream.getTracks().forEach((t) => t.stop()); return; } // 그사이 닫음
+    if (scan !== me1) { stream.getTracks().forEach((t) => t.stop()); return; } // 그사이 닫았거나 다시 엶
     scan.stream = stream;
     const v = $('qr-video');
     v.srcObject = stream;
@@ -1031,7 +1033,7 @@
     const cv = document.createElement('canvas');
     const ctx = cv.getContext('2d', { willReadFrequently: true });
     const tick = () => {
-      if (!scan) return;
+      if (scan !== me1) return;
       if (v.readyState >= 2 && v.videoWidth) {
         const w = Math.min(640, v.videoWidth);
         const h = Math.round(v.videoHeight * (w / v.videoWidth));
@@ -1349,7 +1351,7 @@
     if (we && ws && start < kstAt(date, we) && end > kstAt(date, ws)) {
       return show(`${hrs.special ? '이 날은 단축근무일 근무시간' : '정규 근무시간'}(${tmLabel(ws)} ~ ${tmLabel(we)})과 겹칩니다. 정규 근무시간 밖에서만 신청할 수 있습니다.`, 'err');
     }
-    const btn = e.submitter; btn.disabled = true;
+    const btn = e.submitter || e.target.querySelector('[type=submit]'); btn.disabled = true;
     const { error } = await sb.rpc('request_overtime', {
       p_start: start.toISOString(), p_end: end.toISOString(), p_reason: $(`${p}-reason`).value.trim(),
     });
