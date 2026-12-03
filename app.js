@@ -757,6 +757,10 @@
 
     canIn = !(isOpen || (latest && latest.work_date === today));
     canOut = !!isOpen;
+    if (canIn) { // 오늘 승인된 초과근무 (근무 시작보다 이르면 그 시각부터 출근 가능)
+      const { data: ots } = await sb.from('overtime_requests').select('start_at').eq('user_id', me.id).eq('work_date', today).eq('status', 'approved');
+      myOtToday = ots || [];
+    }
     applyClockButtons();
   }
 
@@ -765,9 +769,37 @@
   let canOut = false;
   function applyClockButtons() {
     const ok = gpsAllowed();
-    $('clock-in-btn').disabled = !(canIn && ok);
+    // 출근은 그날 근무 시작 2분 전부터 (2026-12-03, 서버 clock_in 도 같은 규칙)
+    const openAt = canIn ? clockInOpenAt() : null;
+    const early = openAt != null && Date.now() < openAt;
+    // 근무 일정이 '휴무'인 날은 출근 버튼을 아예 끔 (2026-12-03 사용자, 서버 clock_in 도 거부)
+    const off = !!mySched.get(ymd(new Date()))?.is_off;
+    $('clock-in-btn').disabled = !(canIn && ok) || early || off;
     $('clock-out-btn').disabled = !(canOut && ok);
+    // 안내 문구는 띄우지 않음 (2026-12-03 사용자) — #clock-early 는 숨긴 채 '대기 중' 표시로만 씀
+    const el = $('clock-early');
+    if (el) { el.hidden = true; el.dataset.wait = early ? '1' : ''; }
   }
+  // 출근 가능 시각(ms): 근무 시작 - 2분. 시작 = 근무 일정(휴무는 applyClockButtons 에서 따로 막음) → 단축근무일 → 점포 정규 시작, 승인된 초과근무가 더 이르면 그 시작
+  const CLOCKIN_EARLY_MS = 2 * 60000;
+  let myOtToday = [];
+  function clockInOpenAt() {
+    const today = ymd(new Date());
+    const sc = mySched.get(today);
+    if (sc?.is_off) return null;
+    let start = null;
+    if (sc?.start_time) start = kstAt(today, sc.start_time);
+    else {
+      const b = myBranchOn(today);
+      const h = hoursFor(b?.id ?? null, today, b);
+      if (h.start) start = kstAt(today, h.start);
+    }
+    if (start == null) return null;
+    myOtToday.forEach((q) => { const s = +new Date(q.start_at); if (s < start) start = s; });
+    return start - CLOCKIN_EARLY_MS;
+  }
+  // 1초마다 시계가 돌 때 출근 가능 시각이 되면 버튼을 켬
+  setInterval(() => { if (canIn && $('clock-early')?.dataset.wait === '1') applyClockButtons(); }, 1000);
 
   // ---------------------------------------------------------------
   //  GPS: 소속 점포 반경 안에서만 출퇴근 (서버에서도 다시 검사함)
@@ -3913,18 +3945,20 @@
   };
   const schTime = (s) => (s && !s.is_off ? `${tmLabel(s.start_time)}–${tmLabel(s.end_time)}` : '');
   const schHours = (s) => (s && !s.is_off && s.start_time && s.end_time ? (kstAt('2000-01-01', s.end_time) - kstAt('2000-01-01', s.start_time)) : 0);
-  // 출근 결과 (매니저 화면만): 정상 / 지각 N분 / 조퇴 N분 / 결근
+  // 출근 결과 (매니저 화면만): 정상 / 지각 / 조퇴 / 결근
+  const LATE_GRACE_MS = 2 * 60000;
   function schStatus(s, rec, date) {
     if (!s || s.is_off) return null;
     const now = Date.now();
     const st = kstAt(date, s.start_time);
     const en = kstAt(date, s.end_time);
     if (!rec) return now > en ? { k: 'abs', t: '결근' } : null;
-    const late = Math.floor((+new Date(rec.clock_in) - st) / 60000);
-    if (late >= 1) return { k: 'late', t: `지각 ${late}분` };
+    // 지각: 시작 2분 유예 (2026-12-03 사용자) — 9:00 시작이면 9:02까지 정상, 그 뒤부터 지각 (분은 시작 기준)
+    const lateMs = +new Date(rec.clock_in) - st;
+    if (lateMs > LATE_GRACE_MS) return { k: 'late', t: '지각' }; // 몇 분인지는 표시 안 함 (사용자)
     if (rec.clock_out) {
       const early = Math.floor((en - +new Date(rec.clock_out)) / 60000);
-      return early >= 1 ? { k: 'early', t: `조퇴 ${early}분` } : { k: 'ok', t: '정상' };
+      return early >= 1 ? { k: 'early', t: '조퇴' } : { k: 'ok', t: '정상' }; // 몇 분인지는 표시 안 함 (사용자)
     }
     return now >= st ? { k: 'ok', t: '정상' } : null;
   }

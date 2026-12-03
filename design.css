@@ -1476,3 +1476,6 @@ dialog.log-dialog { width: min(1100px, 96vw); max-width: 96vw; }
 .sch-upload { background: #faf8f6; border-radius: 18px; padding: 16px 18px; margin: 0 0 16px; }
 .sch-upload[hidden] { display: none; }
 .sch-up-h { margin: 0 0 10px; font-size: 16px; }
+/* 출근 가능 시각 안내 (2026-12-03): 근무 시작 2분 전부터 출근 */
+.clock-early { margin: 8px 0 0; font-size: 13px; font-weight: 700; color: #6d5a55; text-align: center; }
+.clock-early[hidden] { display: none; }
