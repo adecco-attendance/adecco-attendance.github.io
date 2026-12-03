@@ -3966,6 +3966,8 @@
     if (!schWeek) { schWeek = mondayOf(ymd(new Date())); schDayI = wdIdx(ymd(new Date())); }
     await Promise.all([loadBase(), shiftTypes.length ? null : loadShiftTypes()]);
     schLoad();
+    // 근무 일정 일괄 등록 칸: 총괄·권역 매니저에게는 항상 보임 (2026-12-03 사용자)
+    if (schCanEdit()) { if (!$('su-month').value) $('su-month').value = shiftDate(schWeek, 3).slice(0, 7); suOpen(); }
   }
   async function schLoad() {
     const seq = ++schSeq;
@@ -4050,7 +4052,11 @@
   $('sch-prev').addEventListener('click', () => { schWeek = shiftDate(schWeek, -7); schLoad(); });
   $('sch-next').addEventListener('click', () => { schWeek = shiftDate(schWeek, 7); schLoad(); });
   $('sch-this').addEventListener('click', () => { schWeek = mondayOf(ymd(new Date())); schDayI = wdIdx(ymd(new Date())); schLoad(); });
-  $('sch-bf').addEventListener('click', (e) => { const b = e.target.closest('[data-bf]'); if (!b) return; schPick = b.dataset.bf; schRender(); });
+  $('sch-bf').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-bf]'); if (!b) return;
+    schPick = b.dataset.bf; schRender();
+    if ([...$('su-branch').options].some((o) => o.value === schPick)) $('su-branch').value = schPick; // 일괄 등록 점포도 같이
+  });
   $('sch-day').addEventListener('click', (e) => {
     const n = e.target.closest('[data-dn]');
     if (!n) return;
@@ -4134,15 +4140,6 @@
   $('sch-xlsx').addEventListener('click', () => {
     const show = schPick === 'all' || !schCanEdit() ? schBranches() : schBranches().filter((b) => String(b.id) === schPick);
     schTemplate(shiftDate(schWeek, 3).slice(0, 7), show.map((b) => b.id), false);
-  });
-  // [엑셀 업로드]: 근무 일정 화면 안에서 일괄 등록 칸을 열고 닫음 (2026-12-03, 관리자 메뉴 별도 탭에서 옮김)
-  $('sch-upload-go').addEventListener('click', async () => {
-    const box = $('sch-upload');
-    if (!box.hidden) { box.hidden = true; return; }
-    $('su-month').value = shiftDate(schWeek, 3).slice(0, 7);
-    box.hidden = false;
-    await suOpen();
-    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
   // ---- 칸 수정 창 ----

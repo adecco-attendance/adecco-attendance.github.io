@@ -307,11 +307,10 @@
           <div class="sch-actions">
             <button type="button" class="btn small sch-mgr" id="sch-copy">지난주 복사</button>
             <button type="button" class="btn small sch-mgr" id="sch-xlsx">엑셀 다운로드</button>
-            <button type="button" class="btn small primary sch-mgr" id="sch-upload-go">엑셀 업로드</button>
           </div>
         </div>
         <!-- 근무 일정 일괄 등록 (총괄·권역 매니저, [엑셀 업로드]로 열고 닫음, 2026-12-03 근무 일정 탭 안으로 옮김) -->
-        <div id="sch-upload" class="sch-upload" hidden>
+        <div id="sch-upload" class="sch-upload sch-mgr" hidden>
           <h3 class="sch-up-h">근무 일정 일괄 등록</h3>
         <div class="filters su-row">
           <label>월 <input type="month" id="su-month"></label>
@@ -896,7 +895,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js?v=20261202b"></script>
-  <script src="app.js?v=20261203m"></script>
+  <script src="app.js?v=20261203n"></script>
   <script src="design.js?v=20261203i"></script>
 </body>
 </html>
