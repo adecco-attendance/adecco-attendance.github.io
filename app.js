@@ -333,6 +333,11 @@
     document.querySelectorAll('.hq-only').forEach((el) => { el.hidden = !isMgr(); });     // '관리자 메뉴' 탭: 총괄·권역 매니저
     document.querySelectorAll('.hq-total').forEach((el) => { el.hidden = !isHQ(); });     // 총괄 매니저만 (점포 추가 등)
     $('manager-note').hidden = true; // 슈퍼바이저·권역 매니저 안내 문구는 표시하지 않음 (2026-12-02 사용자 요청)
+    // '점포별 출근 현황' 화면 이름 (2026-12-03 사용자): 제목은 총괄=점포 현황 / 권역=나의 권역 현황 / 슈퍼바이저=우리 점포 현황,
+    //  작은 탭 이름은 '나의'·'우리'를 뺀 점포 현황 / 권역 현황 / 점포 현황
+    const todayTitle = isHQ() ? '점포 현황' : isRegion() ? '나의 권역 현황' : '우리 점포 현황';
+    document.querySelector('#admin-view [data-sub="today"]').textContent = isRegion() ? '권역 현황' : '점포 현황';
+    document.querySelector('#sub-today h2').textContent = todayTitle;
     await extraP;
     // 총괄·권역 매니저는 출퇴근 등록 대상이 아님 → '나의 근무'(출·퇴근 등록) 탭을 숨기고 근태 관리부터 보여 줌 (위치 확인도 안 함)
     const worker = !isMgr();
