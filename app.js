@@ -1041,6 +1041,41 @@
     $('fix-dialog').close();
     $('my-month').value = date.slice(0, 7);
     loadMyRecords();
+    if (!$('home-view').hidden) loadStaffFix();
+  });
+
+  // ---- 일반 사용자 홈 '근태 수정 요청' 칸 (2026-12-03): 최근 기록 [수정 요청] · [+ 출퇴근 누락 신청] · 최근 신청 상태 ----
+  let sFixRecs = [];
+  async function loadStaffFix() {
+    if (!me || isMgr() || isManager()) return;
+    const today = ymd(new Date());
+    const [att, fx] = await Promise.all([
+      sb.from('attendance').select('id, work_date, clock_in, clock_out').eq('user_id', me.id)
+        .gte('work_date', shiftDate(today, -7)).lte('work_date', today).order('work_date', { ascending: false }).order('id'),
+      sb.from('attendance_fix_requests').select('*').eq('user_id', me.id)
+        .gte('work_date', shiftDate(today, -30)).order('created_at', { ascending: false }).limit(20),
+    ]);
+    sFixRecs = att.data || [];
+    const fixes = fx.error ? [] : fx.data || [];
+    const pend = fixes.filter((f) => f.status === 'pending');
+    $('s-fix-n').textContent = pend.length ? `대기 ${pend.length}건` : '';
+    $('s-fix-recs').innerHTML = sFixRecs.slice(0, 3).map((r) => `<div class="hot">
+        <div class="hot-i"><b>${dateLabel(r.work_date)}</b><span>출근 ${hm(r.clock_in)} · 퇴근 ${r.clock_out ? hm(r.clock_out) : '없음'}</span></div>
+        <div class="hot-b">${pend.some((f) => f.attendance_id === r.id) ? '<span class="tag-open">수정 요청 중</span>' : `<button type="button" class="hbtn" data-sfix="${r.id}">수정 요청</button>`}</div>
+      </div>`).join('') || '<p class="hempty">최근 7일 출퇴근 기록이 없습니다.</p>';
+    const shown = fixes.filter((f) => f.status !== 'cancelled').slice(0, 3);
+    $('s-fix-list').innerHTML = shown.length ? '<b class="fixlist-h">신청 내역</b>' + shown.map((f) => `<div class="hot">
+        <div class="hot-i"><b>${dateLabel(f.work_date)} · ${f.kind === 'add' ? '누락 신청' : '수정'}</b><span>출근 ${hm(f.req_in)} · 퇴근 ${hm(f.req_out)}${f.status === 'rejected' && f.review_note ? ` · 반려 사유: ${esc(f.review_note)}` : ''}</span></div>
+        <div class="hot-b">${otStatusTag(f.status)}</div>
+      </div>`).join('') : '';
+  }
+  $('s-fix-card').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    e.stopPropagation(); // 칸 이동(나의 근무)보다 버튼 동작이 먼저
+    if (b.id === 's-fix-add') return openFix(null);
+    const id = b.dataset.sfix;
+    if (id) openFix(sFixRecs.find((r) => String(r.id) === id));
   });
 
   // ---------------------------------------------------------------
@@ -1784,6 +1819,7 @@
     $('s-wsum').textContent = ''; // '이번 주 N일 · 정규 N시간' 요약은 표시하지 않음 (2026-12-02 사용자 요청)
     $('s-wsum').hidden = true;
     // 내 초과근무: 최근 신청 3건 + 대기 건수
+    loadStaffFix(); // 근태 수정 요청 칸
     const reqs = (ot.data || []).filter((q) => q.status !== 'cancelled');
     const pend = reqs.filter((q) => q.status === 'pending').length;
     $('s-ot-n').textContent = pend ? `대기 ${pend}건` : '';
