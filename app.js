@@ -339,7 +339,11 @@
     document.querySelector('.tab[data-view="employee"]').hidden = !worker;
     // 일반 사용자: 출퇴근(시계·출근/퇴근 버튼) 카드를 홈 '오늘 출퇴근' 칸으로 옮김 (슈퍼바이저는 나의 근무 화면에 그대로)
     const cc = document.querySelector('.clock-card');
-    if (worker && !isManager()) $('s-clock-slot').append(cc); else $('employee-view').prepend(cc);
+    // 슈퍼바이저: 홈 '내 출퇴근' 칸에 같은 출퇴근 카드 (2026-12-03, 칸을 눌러도 이동하지 않음)
+    const meCard = $('h-me-card');
+    if (worker && !isManager()) $('s-clock-slot').append(cc);
+    else if (isManager()) { $('h-clock-slot').append(cc); meCard.classList.add('has-clock'); meCard.removeAttribute('data-go'); }
+    else $('employee-view').prepend(cc);
     switchTab(!$('home-tab').hidden ? 'home' : worker ? 'employee' : 'admin');
     showView('app');
     checkSession();

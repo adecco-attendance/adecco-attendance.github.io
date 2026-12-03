@@ -1440,3 +1440,16 @@ dialog.log-dialog { width: min(1100px, 96vw); max-width: 96vw; }
 .s-fix-act .hbtn, #s-fix-recs .hbtn { cursor: pointer; }
 #s-fix-list .fixlist-h { display: block; font-size: 13px; color: #6d5a55; margin: 12px 0 4px; }
 @media (max-width: 900px) { .sgrid .s-fix, .sgrid .s-notice { grid-column: auto !important; } }
+/* 슈퍼바이저 홈 '내 출퇴근' = 일반 사용자와 같은 출퇴근 카드 (2026-12-03)
+   칸 크기·위치는 원래 '내 출퇴근' 칸 그대로 (2026-12-03 사용자) */
+.h-me.has-clock { cursor: default; }
+.h-me.has-clock:hover { transform: none !important; }
+.h-me.has-clock .hme, .h-me.has-clock .hme-st, .h-me.has-clock .hgo { display: none !important; }
+#h-clock-slot .clock-card { box-shadow: none !important; border: 0 !important; padding: 0 !important; margin: 0 !important; background: transparent !important; cursor: default; }
+#h-clock-slot .clock-card .dgreet { display: none !important; }
+#h-clock-slot .clock-card .sclock .now-time { font-size: 40px !important; }
+
+/* 슈퍼바이저 홈 '내 출퇴근': 오늘 스케줄 카드는 숨김 (2026-12-03 사용자) */
+#h-clock-slot .ssched { display: none !important; }
+/* 슈퍼바이저 휴대폰: '내 출퇴근'을 '오늘 출퇴근' 위로 (2026-12-03 사용자, PC 배치는 그대로) */
+@media (max-width: 900px) { .hgrid > .h-me.has-clock { order: 0; } }
