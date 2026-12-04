@@ -227,13 +227,30 @@
     if (filter && lines.length > 1) ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lines.length - 1, c: nCols - 1 } }) };
     return ws;
   }
-  async function downloadXlsx(filename, lines, { sheetName = '목록', sheets = [], ...opts } = {}) {
+  //  lists: 첫 시트의 칸 선택 목록(엑셀 '데이터 유효성 검사' 드롭다운) [{ sqref: 'A2:A500', src: "'점포 목록'!$A$2:$A$9", strict }]
+  //         strict=false면 목록에 없는 값도 적을 수 있음 (예: '오픈 08:30-15:00')
+  async function downloadXlsx(filename, lines, { sheetName = '목록', sheets = [], lists = [], ...opts } = {}) {
     try { await loadXlsx(); } catch (e) { uiAlert(e.message); return; }
     const X = window.XLSX;
     const wb = X.utils.book_new();
     X.utils.book_append_sheet(wb, makeSheet(X, lines, opts), sheetName);
     sheets.forEach((s) => X.utils.book_append_sheet(wb, makeSheet(X, s.lines, { filter: false }), s.name));
-    X.writeFile(wb, filename, { compression: true });
+    if (!lists.length) { X.writeFile(wb, filename, { compression: true }); return; }
+    // SheetJS(무료판)는 드롭다운을 못 써서, 만든 파일의 첫 시트 XML에 직접 넣음
+    const cfb = X.CFB.read(new Uint8Array(X.write(wb, { type: 'array', bookType: 'xlsx', compression: true })), { type: 'array' });
+    const f = X.CFB.find(cfb, '/xl/worksheets/sheet1.xml');
+    const xe = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const dv = `<dataValidations count="${lists.length}">${lists.map((l) => `<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="${l.strict ? 1 : 0}" sqref="${l.sqref}"><formula1>${xe(l.src)}</formula1></dataValidation>`).join('')}</dataValidations>`;
+    let xml = new TextDecoder().decode(f.content);
+    // 엑셀은 칸 순서를 엄격히 따짐: dataValidations는 아래 항목들보다 앞에 와야 함 (ignoredErrors 뒤에 두면 파일이 안 열림)
+    const at = xml.search(/<(hyperlinks|printOptions|pageMargins|pageSetup|headerFooter|rowBreaks|colBreaks|customProperties|cellWatches|ignoredErrors|smartTags|drawing|legacyDrawing|legacyDrawingHF|picture|oleObjects|controls|webPublishItems|tableParts|extLst)\b/);
+    xml = at >= 0 ? xml.slice(0, at) + dv + xml.slice(at) : xml.replace('</worksheet>', `${dv}</worksheet>`);
+    f.content = new TextEncoder().encode(xml); f.size = f.content.length;
+    const out = X.CFB.write(cfb, { fileType: 'zip', type: 'array', compression: true });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
 
   function showError(el, msg) { el.textContent = msg; el.hidden = !msg; }
@@ -4498,7 +4515,7 @@
       lines.push([b.name, p.name, loginIdOf(p.email), ...dates.map((d) => schCellText(map.get(`${p.id}|${d}`)))]);
     }));
     if (lines.length === 1 && !blankOk) return uiAlert('직원이 없습니다.');
-    const types = [['근무 형태', '시작', '끝'], ...shiftTypes.map((t) => [t.name, t.is_off ? '휴무' : tmLabel(t.start_time), t.is_off ? '' : tmLabel(t.end_time)]), [], ['칸에는 근무 형태 이름을 적습니다. 시간이 다르면 "오픈 08:30-15:00"처럼 적고, 비우면 일정이 없습니다.']];
+    const types = [['근무 형태', '시작', '끝'], ...shiftTypes.map((t) => [t.name, t.is_off ? '휴무' : tmLabel(t.start_time), t.is_off ? '' : tmLabel(t.end_time)]), [], ['칸에는 근무 형태 이름을 적습니다. 시간이 다르면 "오픈 08:30-15:00"처럼 적고, 비워 두면 기존 일정은 바뀌지 않습니다.']];
     const tag = order.length === 1 ? order[0].name : order.length ? `${order.length}개점포` : '양식';
     downloadXlsx(`근무일정_${ym}_${tag}.xlsx`, lines, { sheetName: '근무 일정', textCols: [2], sheets: [{ name: '근무 형태', lines: types }] });
   }
@@ -4514,9 +4531,37 @@
     if ([...$('su-branch').options].some((o) => o.value === cur)) $('su-branch').value = cur;
   }
   $('su-template').addEventListener('click', () => {
-    // 일괄 등록 양식은 점포가 있든 없든 항상 같은 빈 양식(칸 제목 + 근무 형태 시트) (2026-12-04 사용자)
-    schTemplate($('su-month').value || ymd(new Date()).slice(0, 7), [], true);
+    suTemplate($('su-month').value || ymd(new Date()).slice(0, 7), $('su-branch').value);
   });
+  // 일괄 등록 양식 (2026-12-04 사용자): 점포·이름·아이디만 미리 채우고 날짜 칸은 빈칸.
+  //  점포 칸·날짜 칸은 엑셀 드롭다운으로 고름 (점포 목록·근무 형태 시트 참조). 점포가 없으면 칸 제목만 있는 빈 양식.
+  async function suTemplate(ym, pick) {
+    await Promise.all([loadBase(), shiftTypes.length ? null : loadShiftTypes()]);
+    const [from, to] = monthRange(ym);
+    const dates = [];
+    for (let d = from; d <= to; d = shiftDate(d, 1)) dates.push(d);
+    const head = ['점포', '이름', '아이디', ...dates.map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}(${WD7[wdIdx(d)]})`)];
+    const stores = scopeBranches().filter((b) => b.is_active);
+    const order = pick && pick !== 'all' ? stores.filter((b) => String(b.id) === String(pick)) : stores;
+    const lines = [head];
+    order.forEach((b) => schPeople([b.id]).forEach((p) => lines.push([b.name, p.name, loginIdOf(p.email)])));
+    const extra = 300; // 직원을 직접 더 적을 빈 줄 (아이디 칸 텍스트 서식·드롭다운 적용)
+    const last = lines.length + extra; // 마지막 엑셀 줄 번호
+    const types = [['근무 형태', '시작', '끝'], ...shiftTypes.map((t) => [t.name, t.is_off ? '휴무' : tmLabel(t.start_time), t.is_off ? '' : tmLabel(t.end_time)]), [], ['칸에는 근무 형태 이름을 적습니다. 시간이 다르면 "오픈 08:30-15:00"처럼 적고, 비워 두면 기존 일정은 바뀌지 않습니다.']];
+    const sheets = [{ name: '근무 형태', lines: types }];
+    const lists = [];
+    if (stores.length) {
+      sheets.push({ name: '점포 목록', lines: [['점포'], ...stores.map((b) => [b.name])] });
+      lists.push({ sqref: `A2:A${last}`, src: `'점포 목록'!$A$2:$A$${stores.length + 1}`, strict: true });
+    }
+    if (shiftTypes.length) {
+      lists.push({ sqref: `D2:${colName(3 + dates.length - 1)}${last}`, src: `'근무 형태'!$A$2:$A$${shiftTypes.length + 1}`, strict: false });
+    }
+    const tag = order.length === 1 ? order[0].name : '양식';
+    downloadXlsx(`근무일정_${ym}_${tag}.xlsx`, lines, { sheetName: '근무 일정', textCols: [2], blankRows: extra, sheets, lists });
+  }
+  // 0 → A, 25 → Z, 26 → AA
+  function colName(i) { let s = ''; for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; }
   // 날짜 제목 → 'YYYY-MM-DD' (12/1(화), 12.1, 2026-12-01 모두 됨)
   function suDateOf(h, baseYm) {
     const s = String(h || '').trim();
@@ -4607,9 +4652,11 @@
       if (row.errs.length) { g.err += 1; return; }
       g.people += 1;
       row.cells.forEach(({ d, item }) => {
-        if (item) { if (item.is_off) g.off += 1; else g.work += 1; }
+        // 빈칸은 '바꾸지 않음' (2026-12-04: 양식이 빈칸으로 나가므로, 빈칸=삭제면 기존 일정이 지워짐)
+        if (!item) return;
+        if (item.is_off) g.off += 1; else g.work += 1;
         if (same(item, exMap.get(`${row.user.id}|${d}`))) return;
-        items.push(item ? { user_id: row.user.id, work_date: d, ...item } : { user_id: row.user.id, work_date: d, shift_name: '' });
+        items.push({ user_id: row.user.id, work_date: d, ...item });
       });
     });
     const bad = rows.filter((r) => r.errs.length);
