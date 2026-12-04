@@ -1564,17 +1564,60 @@
       .map((s) => `<span class="tag-support" title="${esc(s.note || '')}">${supportLabel(s)} ${esc(s.to_branch?.name || '')} 지원</span>`).join('');
   }
   function spMsg(text, kind) { const el = $('sp-msg'); el.textContent = text; el.className = `msg ${kind || ''}`; el.hidden = !text; }
+  // 등록 양식 (2026-12-04 사용자): 원소속 점포 → 그 점포 직원 체크 목록(전체 선택·이름 검색) → 지원 점포·기간 → 여러 명 한 번에 등록
+  const spPicked = new Set();
+  const spCandidates = () => staff.filter((s) => !s.deleted_at && isWorker(s) && isActive(s.id) && (!isRegion() || myScope.has(s.branch_id))); // 권역: 담당 점포 소속 직원만
+  const spOverlap = (uid) => {
+    const st = $('sp-start').value; const en = $('sp-end').value;
+    return st && en ? supports.find((s) => s.user_id === uid && s.start_date <= en && s.end_date >= st) || null : null;
+  };
+  // 2026-12-04 사용자: 체크 목록 대신 이름 검색 → 골라서 추가(칩), ✕로 빼기
+  function renderSpPeople() {
+    const fb = Number($('sp-from').value) || null;
+    $('sp-q').disabled = !fb;
+    $('sp-q').placeholder = fb ? '이름 검색' : '점포를 먼저 선택';
+    [...spPicked].forEach((id) => { if (spOverlap(id)) spPicked.delete(id); }); // 기간을 바꿔 겹치게 되면 뺌
+    const names = [...spPicked].map((id) => staff.find((s) => s.id === id)).filter(Boolean);
+    $('sp-chips').innerHTML = names.map((s) => `<span class="sp-chip">${esc(s.name)}<button type="button" data-sp-rm="${s.id}" aria-label="${esc(s.name)} 빼기">✕</button></span>`).join('')
+      || '';
+    $('sp-cnt').textContent = spPicked.size ? `${spPicked.size}명` : '';
+    renderSpResults();
+  }
+  let spAct = 0;
+  function spMatches() {
+    const fb = Number($('sp-from').value) || null;
+    const q = $('sp-q').value.trim().toLowerCase();
+    if (!fb || !q) return null;
+    return spCandidates().filter((s) => s.branch_id === fb && !spPicked.has(s.id) && (s.name.toLowerCase().includes(q) || (s.email || '').split('@')[0].toLowerCase().includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ko')).slice(0, 20);
+  }
+  function renderSpResults() {
+    const box = $('sp-results'); const list = spMatches();
+    if (!list) { box.hidden = true; box.innerHTML = ''; return; }
+    spAct = Math.min(spAct, Math.max(list.length - 1, 0));
+    box.innerHTML = list.map((s, i) => {
+      const ov = spOverlap(s.id);
+      return `<button type="button" class="sp-res${ov ? ' dis' : ''}${i === spAct ? ' act' : ''}" data-sp-add="${s.id}" ${ov ? 'disabled' : ''}><b>${esc(s.name)}</b><small>${ov ? `${supportLabel(ov)} ${esc(ov.to_branch?.name || '')} 지원 중` : esc((s.email || '').split('@')[0])}</small></button>`;
+    }).join('') || '<div class="sp-res-empty">검색 결과가 없습니다.</div>';
+    box.hidden = false;
+  }
+  function spAdd(id) {
+    if (!id || spOverlap(id)) return;
+    spPicked.add(id); $('sp-q').value = ''; spAct = 0;
+    renderSpPeople(); $('sp-q').focus();
+  }
   function renderSupports() {
     const today = ymd(new Date());
-    const curU = $('sp-user').value;
-    const active = staff.filter((s) => !s.deleted_at && isWorker(s) && isActive(s.id) && (!isRegion() || myScope.has(s.branch_id))) // 권역: 담당 점포 소속 직원만
-      .sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-    $('sp-user').innerHTML = '<option value="">직원 선택</option>' + active.map((s) => `<option value="${s.id}">${esc(s.name)} (${esc(branchName(s.branch_id))})</option>`).join('');
-    $('sp-user').value = curU;
+    const curF = $('sp-from').value;
+    const cand = spCandidates();
+    const fromList = branches.filter((b) => cand.some((s) => s.branch_id === b.id));
+    $('sp-from').innerHTML = '<option value="">점포 선택</option>' + fromList.map((b) => `<option value="${b.id}">${esc(b.name)} (${cand.filter((s) => s.branch_id === b.id).length}명)</option>`).join('');
+    $('sp-from').value = fromList.some((b) => String(b.id) === curF) ? curF : '';
     const curB = $('sp-branch').value;
-    $('sp-branch').innerHTML = '<option value="">점포 선택</option>' + branches.filter((b) => b.is_active).map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
-    $('sp-branch').value = curB;
+    $('sp-branch').innerHTML = '<option value="">점포 선택</option>' + branches.filter((b) => b.is_active && String(b.id) !== $('sp-from').value).map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+    $('sp-branch').value = [...$('sp-branch').options].some((o) => o.value === curB) ? curB : '';
     if (!$('sp-start').value) { $('sp-start').value = today; $('sp-end').value = today; }
+    renderSpPeople();
     const since = shiftDate(today, -7);
     const rows = supports.filter((s) => s.end_date >= since);
     kpiFill('sp-list', [['진행 중', `${rows.filter((s) => s.start_date <= today && s.end_date >= today).length}건`, 'main'], ['예정', `${rows.filter((s) => s.start_date > today).length}건`], ['종료', `${rows.filter((s) => s.end_date < today).length}건`]]);
@@ -1590,20 +1633,40 @@
       </tr>`;
     }).join('') || '<tr><td colspan="6" class="empty">등록된 지원 근무가 없습니다.</td></tr>';
   }
-  $('sp-start').addEventListener('change', () => { if ($('sp-end').value < $('sp-start').value) $('sp-end').value = $('sp-start').value; });
+  $('sp-start').addEventListener('change', () => { if ($('sp-end').value < $('sp-start').value) $('sp-end').value = $('sp-start').value; renderSpPeople(); });
+  $('sp-end').addEventListener('change', renderSpPeople);
+  $('sp-from').addEventListener('change', () => { spPicked.clear(); $('sp-q').value = ''; renderSupports(); });
+  $('sp-q').addEventListener('input', () => { spAct = 0; renderSpResults(); });
+  $('sp-q').addEventListener('focus', renderSpResults);
+  $('sp-q').addEventListener('keydown', (e) => {
+    const list = spMatches(); if (!list) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); spAct = Math.max(0, Math.min(list.length - 1, spAct + (e.key === 'ArrowDown' ? 1 : -1))); renderSpResults(); }
+    else if (e.key === 'Enter') { e.preventDefault(); const s = list[spAct]; if (s) spAdd(s.id); } // Enter는 등록이 아니라 검색 결과 추가
+    else if (e.key === 'Escape') { $('sp-results').hidden = true; }
+  });
+  $('sp-results').addEventListener('mousedown', (e) => e.preventDefault()); // 누르는 동안 검색칸 포커스 유지
+  $('sp-results').addEventListener('click', (e) => { const b = e.target.closest('[data-sp-add]'); if (b) spAdd(b.dataset.spAdd); });
+  $('sp-q').addEventListener('blur', () => setTimeout(() => { $('sp-results').hidden = true; }, 100));
+  $('sp-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-sp-rm]'); if (b) { spPicked.delete(b.dataset.spRm); renderSpPeople(); } });
   $('sp-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const row = { user_id: $('sp-user').value, to_branch_id: Number($('sp-branch').value), start_date: $('sp-start').value, end_date: $('sp-end').value, note: $('sp-note').value.trim() || null };
-    if (!row.user_id || !row.to_branch_id) return spMsg('직원과 지원 점포를 선택하세요.', 'err');
-    if (row.end_date < row.start_date) return spMsg('종료일이 시작일보다 빠릅니다.', 'err');
-    const p = staff.find((s) => s.id === row.user_id);
-    if (p && p.branch_id === row.to_branch_id) return spMsg('원래 소속 점포와 같은 점포입니다. 다른 점포를 고르세요.', 'err');
-    if (supports.some((s) => s.user_id === row.user_id && s.start_date <= row.end_date && s.end_date >= row.start_date)) return spMsg('이 직원은 같은 기간에 이미 지원 근무가 등록되어 있습니다.', 'err');
-    const btn = e.submitter; btn.disabled = true;
-    const { error } = await sb.from('support_assignments').insert(row);
+    const to = Number($('sp-branch').value);
+    const st = $('sp-start').value; const en = $('sp-end').value;
+    const note = $('sp-note').value.trim() || null;
+    if (!$('sp-from').value) return spMsg('원소속 점포를 고르세요.', 'err');
+    if (!spPicked.size) return spMsg('지원 보낼 직원을 검색해서 추가하세요.', 'err');
+    if (!to) return spMsg('지원 점포를 고르세요.', 'err');
+    if (en < st) return spMsg('종료일이 시작일보다 빠릅니다.', 'err');
+    const ids = [...spPicked].filter((id) => !spOverlap(id));
+    if (!ids.length) return spMsg('추가한 직원 모두 같은 기간에 이미 지원 근무가 있습니다.', 'err');
+    const rows = ids.map((user_id) => ({ user_id, to_branch_id: to, start_date: st, end_date: en, note }));
+    const btn = e.submitter || e.target.querySelector('[type=submit]'); btn.disabled = true;
+    const { error } = await sb.from('support_assignments').insert(rows);
     btn.disabled = false;
     if (error) return spMsg(errMsg(error), 'err');
-    spMsg(`${p?.name || ''}님을 ${branchName(row.to_branch_id)}에 ${row.start_date === row.end_date ? dateLabel(row.start_date) : `${dateLabel(row.start_date)}~${dateLabel(row.end_date)}`} 지원 근무로 등록했습니다.`, 'ok');
+    const names = ids.map((id) => staff.find((s) => s.id === id)?.name || '');
+    spMsg(`${names.length === 1 ? `${names[0]}님을` : `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` 외 ${names.length - 3}명` : ''} (${names.length}명)을`} ${branchName(to)}에 ${st === en ? dateLabel(st) : `${dateLabel(st)}~${dateLabel(en)}`} 지원 근무로 등록했습니다.`, 'ok');
+    spPicked.clear();
     $('sp-note').value = '';
     await loadSupports();
     renderSupports(); renderStaff();
@@ -3941,11 +4004,10 @@
 
   function renderBranches() {
     // 권역 매니저: 담당 점포만, 이름·위치만 수정 (사용 여부·삭제는 총괄)
-    { const bl = scopeBranches(); const loc = bl.filter((b) => hasLoc(b)).length;
-      kpiFill('branch-list', [['점포', `${bl.length}곳`, 'main'], ['사용 중', `${bl.filter((b) => b.is_active).length}곳`], ['GPS 확인 사용', `${loc}곳`], ['위치 미설정', `${bl.length - loc}곳`, bl.length - loc ? 'warn' : '']]); }
-    $('branch-list').innerHTML = scopeBranches().map((b) => `
+    kpiFill('branch-list', [['점포', `${scopeBranches().length}곳`, 'main']]); // 숫자 카드는 점포 수만 (2026-12-04 사용자)
+    $('branch-list').innerHTML = [...(draftBranch && isHQ() ? [draftBranch] : []), ...scopeBranches()].map((b) => `
       <tr data-id="${b.id}">
-        <td><input type="text" value="${esc(b.name)}" maxlength="30" data-field="name"></td>
+        <td><input type="text" value="${esc(b.name)}" maxlength="30" data-field="name"${b.id === 'new' ? ' placeholder="예) 강남점"' : ''}></td>
         <td class="loc-cell">
           <div class="addr-row">
             <input type="text" class="addr-input" value="${esc(b.address || '')}" data-field="address" placeholder="도로명 주소 입력">
@@ -3960,7 +4022,7 @@
         <td class="actions">
           <button class="btn small" data-bsave>저장</button>
           <button class="btn small" data-bpick>지도에서 선택</button>
-          ${isHQ() ? '<button class="btn small" data-bdel>삭제</button>' : ''}
+          ${b.id === 'new' ? '<button class="btn small" data-bcancel>취소</button>' : isHQ() ? '<button class="btn small" data-bdel>삭제</button>' : ''}
         </td>
       </tr>`).join('') || `<tr><td colspan="7" class="empty">${isHQ() ? '등록된 점포가 없습니다. 위에서 점포를 추가하세요.' : '담당 점포가 없습니다. 총괄 매니저에게 담당 점포 지정을 요청하세요.'}</td></tr>`;
     if (SHOPL) branchMaster();
@@ -3969,6 +4031,7 @@
   // ---- 샤플형 점포 관리: 왼쪽 점포 목록 + 오른쪽 선택한 점포 상세(기본 정보·위치 지도·오늘 근무 현황) ----
   // 상세 칸은 기존 표의 그 점포 줄을 그대로 보여 주는 것이라 저장·주소 찾기·지도 선택 등 기존 동작이 그대로 작동함
   let selBranch = null;
+  let draftBranch = null; // [+ 점포 추가]로 연 아직 저장 안 한 새 점포 (id 'new')
   let todayByBranch = new Map();
   let miniKey = '';
   function branchMaster() {
@@ -3999,21 +4062,21 @@
       });
       $('bmini').addEventListener('click', (e) => { if (e.target.closest('.bmini-exp')) tb.querySelector('tr.sel [data-bpick]')?.click(); });
     }
-    const bl = scopeBranches();
+    const bl = [...(draftBranch && isHQ() ? [draftBranch] : []), ...scopeBranches()];
     if (!bl.some((b) => String(b.id) === String(selBranch))) selBranch = bl[0] ? String(bl[0].id) : null;
     const b = bl.find((x) => String(x.id) === String(selBranch));
     $('blist').innerHTML = bl.map((x) => {
       const n = staff.filter((s) => s.branch_id === x.id && !s.deleted_at).length;
       return `<button type="button" class="bitem${String(x.id) === selBranch ? ' on' : ''}${x.is_active ? '' : ' off'}" data-bsel="${x.id}">
         <span class="bic"></span>
-        <span class="bnm"><b>${esc(x.name)}</b><small>${esc(x.address || '주소 미입력')}</small></span>
+        <span class="bnm"><b>${esc(x.id === 'new' ? '새 점포' : x.name)}</b><small>${esc(x.id === 'new' ? '저장하면 추가됩니다' : x.address || '주소 미입력')}</small></span>
         <span class="bmeta"><i class="${hasLoc(x) ? 'g-on' : 'g-off'}">${hasLoc(x) ? 'GPS' : '미설정'}</i><em>${n}명</em></span>
       </button>`;
     }).join('');
     [...tb.rows].forEach((tr) => tr.classList.toggle('sel', tr.dataset.id === selBranch));
     $('bdetail').hidden = !b;
     if (!b) return;
-    $('bdhead').innerHTML = `<span class="bic big"></span><b>${esc(b.name)}</b>${b.is_active ? '' : '<span class="st st-cancelled">사용 안 함</span>'}`;
+    $('bdhead').innerHTML = `<span class="bic big"></span><b>${esc(b.id === 'new' ? '새 점포' : b.name)}</b>${b.is_active ? '' : '<span class="st st-cancelled">사용 안 함</span>'}`;
     $('bcoord').innerHTML = hasLoc(b)
       ? `<div><span>위도</span><b>${b.lat}</b></div><div><span>경도</span><b>${b.lng}</b></div><div><span>허용 반경</span><b>${b.radius_m ?? 100}m</b></div>`
       : '';
@@ -4061,24 +4124,26 @@
       L.circle([b.lat, b.lng], { radius: r, color: '#3182f6', weight: 1.5, fillOpacity: 0.12 }).addTo(m);
     }
   }
-  $('branch-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const name = $('branch-name').value.trim();
-    if (!name) return;
-    const { error } = await sb.from('branches').insert({ name });
-    if (error) return uiAlert(errMsg(error));
-    $('branch-name').value = '';
-    await loadBranches();
+  // 점포 추가 (2026-12-04 사용자): [+ 점포 추가] → 빈 점포 상세 화면(새 점포)을 바로 띄움 → [저장]하면 점포가 만들어짐, [취소]로 닫음
+  $('branch-add-open').addEventListener('click', () => {
+    if (!draftBranch) draftBranch = { id: 'new', name: '', address: null, lat: null, lng: null, radius_m: 100, is_active: true };
+    selBranch = 'new';
     renderBranches();
+    const inp = document.querySelector('#branch-list tr[data-id="new"] [data-field="name"]');
+    if (innerWidth <= 900) $('bdetail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    inp?.focus({ preventScroll: innerWidth <= 900 });
   });
 
   $('branch-list').addEventListener('click', async (e) => {
     const tr = e.target.closest('tr[data-id]');
     if (!tr) return;
+    const isNew = tr.dataset.id === 'new';
     const id = Number(tr.dataset.id);
+    if (e.target.matches('[data-bcancel]')) { draftBranch = null; selBranch = null; renderBranches(); return; }
     if (e.target.matches('[data-bsave]')) {
       const name = tr.querySelector('[data-field="name"]').value.trim();
       if (!name) return uiAlert('점포 이름을 입력하세요.');
+      if (branches.some((b) => b.name === name && String(b.id) !== tr.dataset.id)) return uiAlert('같은 이름의 점포가 이미 있습니다.');
       let loc;
       try { loc = parseCoords(tr.querySelector('[data-field="coords"]').value); } catch (err) { return uiAlert(err.message); }
       const radius = Number(tr.querySelector('[data-field="radius_m"]').value);
@@ -4092,6 +4157,16 @@
         address: tr.querySelector('[data-field="address"]').value.trim() || null,
       };
       e.target.disabled = true;
+      if (isNew) { // 새 점포: 저장 = 추가
+        const { data, error } = await sb.from('branches').insert(update).select('id').single();
+        e.target.disabled = false;
+        if (error) return uiAlert(errMsg(error));
+        draftBranch = null;
+        selBranch = String(data.id);
+        await loadBranches();
+        renderBranches();
+        return;
+      }
       const { error } = await sb.from('branches').update(update).eq('id', id);
       e.target.disabled = false;
       if (error) return uiAlert(errMsg(error));

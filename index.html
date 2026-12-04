@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="style.css">
   <!-- 화면 디자인 (2026-11-23, 시안 D): 글꼴 Pretendard + 사이드바 레이아웃. 되돌리려면 아래 두 줄과 design.js 줄을 지우면 됨 -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="design.css?v=20261204k">
+  <link rel="stylesheet" href="design.css?v=20261204l">
 </head>
 <body>
   <div id="config-warning" class="banner" hidden>
@@ -564,13 +564,17 @@
 
       <div id="sub-support" class="card" data-group="support" hidden>
         <div class="card-head"><h2>지원 근무</h2></div>
-        <form id="sp-form" class="filters">
-          <label>직원 <select id="sp-user" required></select></label>
-          <label>지원 점포 <select id="sp-branch" required></select></label>
-          <label>시작일 <input type="date" id="sp-start" required></label>
-          <label>종료일 <input type="date" id="sp-end" required></label>
-          <label class="grow">메모 <input type="text" id="sp-note" maxlength="50" placeholder="예) 연말 행사 지원"></label>
-          <button type="submit" class="btn primary">등록</button>
+        <form id="sp-form" class="sp-form" autocomplete="off">
+          <div class="filters">
+            <label>원소속 점포 <select id="sp-from"></select></label>
+            <label class="sp-search">이름 <input type="search" id="sp-q" placeholder="이름 검색" spellcheck="false" autocomplete="off"><div id="sp-results" class="sp-results" hidden></div></label>
+            <label>지원 점포 <select id="sp-branch"></select></label>
+            <label>시작일 <input type="date" id="sp-start" required></label>
+            <label>종료일 <input type="date" id="sp-end" required></label>
+          </div>
+          <div id="sp-chips" class="sp-chips"></div>
+          <label class="sp-note">메모 <input type="text" id="sp-note" maxlength="50" placeholder="예) 연말 행사 지원"></label>
+          <div class="sp-submit"><span id="sp-cnt" class="sp-cnt"></span><button type="submit" class="btn primary">등록</button></div>
         </form>
         <p id="sp-msg" class="msg" hidden></p>
         <div class="table-wrap">
@@ -624,10 +628,7 @@
 
       <div id="sub-branches" class="card" data-group="branches" hidden>
         <div class="card-head"><h2>점포 관리</h2></div>
-        <form id="branch-form" class="filters hq-total" hidden>
-          <label>새 점포 이름 <input type="text" id="branch-name" maxlength="30" required placeholder="예) 강남점"></label>
-          <button type="submit" class="btn primary">점포 추가</button>
-        </form>
+        <div class="branch-add-bar hq-total" hidden><button type="button" class="btn primary" id="branch-add-open">+ 점포 추가</button></div>
         <div class="table-wrap">
           <table class="stack">
             <thead><tr><th>점포명</th><th>주소 / 위치 (위도, 경도)</th><th>허용 반경</th><th>소속 직원</th><th>사용</th><th>관리</th></tr></thead>
@@ -896,7 +897,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js?v=20261202b"></script>
-  <script src="app.js?v=20261204k"></script>
+  <script src="app.js?v=20261204l"></script>
   <script src="design.js?v=20261203r"></script>
 </body>
 </html>

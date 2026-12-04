@@ -1528,3 +1528,37 @@ html.tY.tR .hhead .h-qr-btn { top: auto; bottom: 20px; transform: none; }
   html.tY.tR .hhead:has(.h-qr-btn:not([hidden]))::before { top: 14px !important; right: 18px !important; font-size: 22px !important; }
   html.tY.tR .hhead .h-qr-btn { bottom: 16px; }
 }
+
+/* ===== 점포 추가: [+ 점포 추가] 버튼 → 빈 점포 상세(새 점포) 바로 열림 (2026-12-04 사용자) ===== */
+.branch-add-bar { display: flex; justify-content: flex-end; margin: 0 0 12px; }
+.branch-add-bar[hidden] { display: none !important; }
+@media (max-width: 900px) { .branch-add-bar .btn { width: 100%; } }
+
+/* ===== 지원 근무 등록: 원소속 점포 → 직원 체크 목록 (2026-12-04 사용자) ===== */
+.sp-form { margin: 0 0 12px; }
+/* 위(점포·기간)와 아래(직원 검색)를 한 판으로 (2026-12-04 사용자) */
+.sp-form { background: #f5f5f5; border-radius: 16px; padding: 14px 16px; }
+html.tK body.dlayout #app-view .sp-form .filters, .sp-form .filters { background: none !important; padding: 0 !important; margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+.sp-chips:not(:empty) { margin-top: 10px; }
+.sp-note { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 13px; font-weight: 600; color: #4e5968; }
+.sp-note input { height: 40px; border: 0; border-radius: 10px; background: #fff; padding: 0 12px; font: inherit; font-size: 14px; color: #191919; }
+.sp-submit { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 12px; }
+.sp-search { flex: 1 1 200px; }
+.sp-pick-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 10px; }
+.sp-search { position: relative; }
+.sp-search input[type=search] { width: 100%; box-sizing: border-box; height: 40px; border: 0; border-radius: 10px; background: #fff; padding: 0 12px; font: inherit; font-size: 14px; }
+.sp-results { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; background: #fff; border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 6px; max-height: 280px; overflow-y: auto; }
+.sp-res { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; text-align: left; padding: 9px 10px; border-radius: 10px; font: inherit; font-size: 14px; cursor: pointer; }
+.sp-res:hover, .sp-res.act { background: #fff5f4; }
+.sp-res small { color: #8b95a1; font-size: 12px; margin-left: auto; }
+.sp-res.dis { opacity: .5; cursor: default; background: none; }
+.sp-res-empty { padding: 9px 10px; color: #8b95a1; font-size: 14px; }
+.sp-pick-head .sp-cnt { font-size: 14px; font-weight: 800; color: var(--ci, #e30613); }
+.sp-pick-head .btn { margin-left: auto; }
+.sp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-chip { display: inline-flex; align-items: center; gap: 6px; background: #fff; border: 1.5px solid #f3c8c2; border-radius: 999px; padding: 5px 6px 5px 12px; font-size: 14px; font-weight: 700; }
+.sp-chip button { border: 0; background: #f2f4f6; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; line-height: 1; cursor: pointer; color: #4e5968; }
+.sp-empty { margin: 2px; color: #8b95a1; font-size: 14px; }
+@media (max-width: 900px) {
+  .sp-submit .btn { flex: 1; }
+}
