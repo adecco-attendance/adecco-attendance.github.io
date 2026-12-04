@@ -65,27 +65,19 @@
   const overlapMs = (s1, e1, s2, e2) => Math.max(0, Math.min(e1, e2) - Math.max(s1, s2));
   const tmLabel = (t) => (t ? String(t).slice(0, 5) : '');
 
-  // 점포별 특정일 근무시간 (branch_special_hours): `${branch_id}|${날짜}` → { work_start, work_end, note }
-  let specialHours = new Map();
-  async function loadSpecialHours() {
-    const since = shiftDate(ymd(new Date()), -400);
-    const { data, error } = await fetchAll(() => sb.from('branch_special_hours').select('*').gte('work_date', since).order('work_date').order('id'));
-    if (error) return;
-    specialHours = new Map(data.map((h) => [`${h.branch_id}|${h.work_date}`, h]));
-  }
   // 지원 근무 (support_assignments): 직원이 기간 동안 다른 점포에서 근무. 직원은 본인 것만 받아 옴
   let supports = [];
   async function loadSupports() {
     if (!me) return;
     const since = shiftDate(ymd(new Date()), -60);
     const { data, error } = await fetchAll(() => sb.from('support_assignments')
-      .select('*, to_branch:branches!support_assignments_to_branch_id_fkey(id, name, lat, lng, radius_m, work_start, work_end), from_branch:branches!support_assignments_from_branch_id_fkey(name), person:profiles!support_assignments_user_id_fkey(name)')
+      .select('*, to_branch:branches!support_assignments_to_branch_id_fkey(id, name, lat, lng, radius_m), from_branch:branches!support_assignments_from_branch_id_fkey(name), person:profiles!support_assignments_user_id_fkey(name)')
       .gte('end_date', since).order('start_date').order('id'));
     if (error) return;
     supports = data;
   }
   const supportOn = (uid, date) => supports.find((s) => s.user_id === uid && s.start_date <= date && date <= s.end_date) || null;
-  // 그날 내가 근무하는 점포 (지원 근무면 지원 점포). { id, name, lat, lng, radius_m, work_start, work_end, support }
+  // 그날 내가 근무하는 점포 (지원 근무면 지원 점포). { id, name, lat, lng, radius_m, support }
   function myBranchOn(date) {
     const s = me ? supportOn(me.id, date) : null;
     if (s?.to_branch) return { ...s.to_branch, id: s.to_branch_id, support: s };
@@ -93,21 +85,39 @@
   }
   const supportLabel = (s) => `${s.start_date === s.end_date ? dateLabel(s.start_date) : `${dateLabel(s.start_date)}~${dateLabel(s.end_date)}`}`;
 
-  // 그 날짜의 점포 정규 근무시간 (특정일이 있으면 그 시간). b: 점포 정보(평소 시간)
-  function hoursFor(branchId, date, b) {
-    const sp = branchId != null ? specialHours.get(`${branchId}|${date}`) : null;
-    if (sp) return { start: sp.work_start, end: sp.work_end, special: true, note: sp.note || '' };
-    return { start: b?.work_start || null, end: b?.work_end || null, special: false, note: '' };
+  // ---- 근무 일정 기준 정규 근무 (2026-12-04: 점포 정규시간·단축근무일 대신 직원별 근무 일정) ----
+  // `${user_id}|${날짜}` → 일정 행 또는 null(일정 없음 = 휴무)
+  const schedCache = new Map();
+  async function ensureSched(rows) {
+    const need = rows.filter((r) => r.user_id && r.work_date && !schedCache.has(`${r.user_id}|${r.work_date}`));
+    if (!need.length) return;
+    const users = [...new Set(need.map((r) => r.user_id))];
+    const dates = need.map((r) => r.work_date).sort();
+    for (let i = 0; i < users.length; i += 150) {
+      const { data, error } = await fetchAll(() => sb.from('work_schedules').select('user_id, work_date, shift_name, start_time, end_time, is_off')
+        .in('user_id', users.slice(i, i + 150)).gte('work_date', dates[0]).lte('work_date', dates[dates.length - 1])
+        .order('work_date').order('user_id'));
+      if (error) return;
+      data.forEach((s) => schedCache.set(`${s.user_id}|${s.work_date}`, s));
+    }
+    need.forEach((r) => { const k = `${r.user_id}|${r.work_date}`; if (!schedCache.has(k)) schedCache.set(k, null); });
+  }
+  // 그날 그 직원의 근무 시간 { start, end, off, name } (일정 없음·휴무 = off)
+  function hoursFor(uid, date) {
+    const sc = schedCache.get(`${uid}|${date}`);
+    if (!sc || sc.is_off || !sc.start_time || !sc.end_time) return { start: null, end: null, off: true, name: sc?.shift_name || '' };
+    return { start: sc.start_time, end: sc.end_time, off: false, name: sc.shift_name || '' };
   }
 
-  // 정규 근무시간: 기록 당시 점포의 정규시간(그날 특정일 시간 우선) 안에서 실제로 근무한 시간 (점포 정보 없으면 실제 전체)
+  // 정규 근무시간: 그날 근무 일정 시간 안에서 실제로 근무한 시간 (일정 없음·휴무 = 0)
   function regularMs(row) {
     if (!row.clock_in || !row.clock_out) return 0;
-    const s = +new Date(row.clock_in);
-    const e = +new Date(row.clock_out);
-    const h = hoursFor(row.branch_id, row.work_date, row.branch);
-    if (!h.start || !h.end) return e - s;
-    return overlapMs(s, e, kstAt(row.work_date, h.start), kstAt(row.work_date, h.end));
+    const h = hoursFor(row.user_id, row.work_date);
+    if (h.off) return 0;
+    let ee = kstAt(row.work_date, h.end);
+    const ss = kstAt(row.work_date, h.start);
+    if (ee <= ss) ee += 86400000; // 자정 넘는 일정
+    return overlapMs(+new Date(row.clock_in), +new Date(row.clock_out), ss, ee);
   }
   // 이 출근 기록과 겹치는 승인 초과근무 시간
   function approvedOtMsForRow(row, reqs) {
@@ -333,7 +343,7 @@
   }
 
   async function enterApp(user) {
-    const { data, error } = await sb.from('profiles').select('*, branch:branches!profiles_branch_id_fkey(name, lat, lng, radius_m, work_start, work_end)') /* 소속 점포 연결을 명시 (담당 점포 표 manager_branches와 구분) */.eq('id', user.id).single();
+    const { data, error } = await sb.from('profiles').select('*, branch:branches!profiles_branch_id_fkey(name, lat, lng, radius_m)') /* 소속 점포 연결을 명시 (담당 점포 표 manager_branches와 구분) */.eq('id', user.id).single();
     if (error || !data) {
       await sb.auth.signOut({ scope: 'local' });
       showView('login');
@@ -345,7 +355,7 @@
     setUserLabel();
     // 접속 속도: 서로 기다릴 필요 없는 조회는 한꺼번에 보냄 (서버 왕복 1번 ≈ 0.2초)
     const scopeP = loadMyScope(); // 권역 매니저: 담당 점포
-    const extraP = Promise.all([loadSpecialHours(), loadSupports(), loadMySchedules()]); // 단축근무일·지원 근무 (정규 근무 계산·GPS에 필요) · 본인 근무 일정
+    const extraP = Promise.all([loadSupports(), loadMySchedules()]); // 지원 근무 (GPS에 필요) · 본인 근무 일정 (정규 근무 계산·출근 버튼)
     if (me.is_admin || me.is_region_manager || me.is_branch_manager) scopeP.then(() => loadBase()); // 관리 화면용 점포·직원 목록 (미리 시작)
     noticesP = loadNotices(); // 공지사항 (새 공지 수 표시, 홈에서도 이 결과를 씀)
     await scopeP;
@@ -372,9 +382,14 @@
     if (worker && !isManager()) $('s-clock-slot').append(cc);
     else if (isManager()) { $('h-clock-slot').append(cc); meCard.classList.add('has-clock'); meCard.removeAttribute('data-go'); }
     else $('employee-view').prepend(cc);
-    // 슈퍼바이저 홈 배너: [OO점 QR] (2026-12-03)
+    // 슈퍼바이저 홈 배너 오른쪽: QR 아이콘 + 점포명 버튼 (2026-12-03, 아이콘형 2026-12-04)
     $('h-qr-btn').hidden = !isManager();
-    if (isManager()) $('h-qr-btn').textContent = `📱 ${me.branch?.name || '점포'} QR`;
+    if (isManager()) {
+      const bn = me.branch?.name || '점포';
+      $('h-qr-btn').innerHTML = `<svg class="qi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 3h7v7H3zM5 5v3h3V5zM14 3h7v7h-7zM16 5v3h3V5zM3 14h7v7H3zM5 16v3h3v-3z"/><rect x="14" y="14" width="3" height="3"/><rect x="18" y="14" width="3" height="3"/><rect x="14" y="18" width="3" height="3"/><rect x="18" y="18" width="3" height="3"/><rect x="16" y="16" width="3" height="3"/></svg><span class="qn">${esc(bn)}</span>`;
+      $('h-qr-btn').setAttribute('aria-label', `${bn} QR 열기`);
+      $('h-qr-btn').title = `${bn} QR`;
+    }
     switchTab(!$('home-tab').hidden ? 'home' : worker ? 'employee' : 'admin');
     showView('app');
     checkSession();
@@ -734,7 +749,7 @@
     }
     if (sub === 'branches') {
       renderBranches();
-      Promise.all([loadBranches(), loadStaff(), loadSpecialHours()]).then(later('branch-list', renderBranches));
+      Promise.all([loadBranches(), loadStaff()]).then(later('branch-list', renderBranches));
     }
     if (sub === 'retired') {
       renderRetired();
@@ -798,8 +813,8 @@
     // 출근은 그날 근무 시작 2분 전부터 (2026-12-03, 서버 clock_in 도 같은 규칙)
     const openAt = canIn ? clockInOpenAt() : null;
     const early = openAt != null && Date.now() < openAt;
-    // 근무 일정이 '휴무'인 날은 출근 버튼을 아예 끔 (2026-12-03 사용자, 서버 clock_in 도 거부)
-    const off = !!mySched.get(ymd(new Date()))?.is_off;
+    // 근무 일정이 '휴무'이거나 일정이 없는 날은 출근 버튼을 끔 (2026-12-04: 일정 없음 = 휴무). 승인된 초과근무가 있으면 그 시작부터 가능
+    const off = myDayOff();
     $('clock-in-btn').disabled = !(canIn && ok) || early || off;
     $('clock-out-btn').disabled = !(canOut && ok);
     // QR 출퇴근 버튼은 항상 보임 (위치와 무관, 2026-12-03 사용자) — 출근 가능 시각·휴무 규칙은 같음
@@ -809,21 +824,16 @@
     const el = $('clock-early');
     if (el) { el.hidden = true; el.dataset.wait = early ? '1' : ''; }
   }
-  // 출근 가능 시각(ms): 근무 시작 - 2분. 시작 = 근무 일정(휴무는 applyClockButtons 에서 따로 막음) → 단축근무일 → 점포 정규 시작, 승인된 초과근무가 더 이르면 그 시작
+  // 출근 가능 시각(ms): 근무 시작 - 2분. 시작 = 그날 근무 일정 시작, 승인된 초과근무가 더 이르면 그 시작
+  // 일정 없음·휴무인 날은 초과근무가 있어도 출근 불가 (2026-12-04 사용자)
   const CLOCKIN_EARLY_MS = 2 * 60000;
   let myOtToday = [];
+  const mySchedOff = (d) => { const sc = mySched.get(d); return !sc || sc.is_off || !sc.start_time; };
+  const myDayOff = () => mySchedOff(ymd(new Date()));
   function clockInOpenAt() {
     const today = ymd(new Date());
-    const sc = mySched.get(today);
-    if (sc?.is_off) return null;
-    let start = null;
-    if (sc?.start_time) start = kstAt(today, sc.start_time);
-    else {
-      const b = myBranchOn(today);
-      const h = hoursFor(b?.id ?? null, today, b);
-      if (h.start) start = kstAt(today, h.start);
-    }
-    if (start == null) return null;
+    if (mySchedOff(today)) return null;
+    let start = kstAt(today, mySched.get(today).start_time);
     myOtToday.forEach((q) => { const s = +new Date(q.start_at); if (s < start) start = s; });
     return start - CLOCKIN_EARLY_MS;
   }
@@ -1146,7 +1156,7 @@
     const today = ymd(new Date());
     const [att, ot, fx] = await Promise.all([
       sb.from('attendance')
-        .select('*, branch:branches!attendance_branch_id_fkey(name, work_start, work_end)').eq('user_id', me.id)
+        .select('*, branch:branches!attendance_branch_id_fkey(name)').eq('user_id', me.id)
         .gte('work_date', from).lte('work_date', to)
         .order('work_date', { ascending: false }),
       sb.from('overtime_requests').select('*').eq('user_id', me.id).eq('status', 'approved')
@@ -1163,6 +1173,7 @@
     myRecs = data;
     const reqs = ot.data;
     if (!data.length) { tbody.innerHTML = '<tr><td colspan="7" class="empty">기록이 없습니다.</td></tr>'; $('my-summary').textContent = ''; return; }
+    await ensureSched(data);
     let regSum = 0;
     let otSum = 0;
     tbody.innerHTML = data.map((r) => {
@@ -1205,8 +1216,7 @@
     fixTarget = rec || null;
     const today = ymd(new Date());
     const date = rec ? rec.work_date : today;
-    const b = myBranchOn(date);
-    const hrs = hoursFor(b?.id ?? null, date, b);
+    const hrs = hoursFor(me.id, date);
     $('fix-title').textContent = rec ? '근태 수정 요청' : '출퇴근 누락 신청';
     $('fix-old').textContent = rec ? '' : '출근·퇴근을 모두 찍지 못한 날의 근무 시간을 신청합니다.';
     $('fix-old').hidden = !!rec;
@@ -1320,13 +1330,8 @@
   function setupOvertimeForm() {
     const today = ymd(new Date());
     const b = myBranchOn(today);
-    const hrs = hoursFor(b?.id ?? null, today, b);
-    const ws = tmLabel(hrs.start);
-    const we = tmLabel(hrs.end);
-    // 출퇴근 화면 안내: 평소 정규 근무시간은 표시하지 않고, 지원 근무·특정일 근무시간처럼 '평소와 다른 날'만 알림
-    const sup = b?.support ? `오늘은 ${b.name} 지원 근무입니다${b.support.note ? ` (${b.support.note})` : ''}.` : '';
-    const spc = hrs.special ? `오늘은 단축근무일로 근무시간이 ${ws} ~ ${we}입니다${hrs.note ? ` (${hrs.note})` : ''}.` : '';
-    const note = [sup, spc].filter(Boolean).join('\n');
+    // 출퇴근 화면 안내: 지원 근무처럼 '평소와 다른 날'만 알림
+    const note = b?.support ? `오늘은 ${b.name} 지원 근무입니다${b.support.note ? ` (${b.support.note})` : ''}.` : '';
     // 출퇴근 화면 맨 위: 이름 + 오늘 근무 점포 (지원 근무면 '지원' 표시)
     $('me-name').textContent = me?.name ? `${me.name}님` : '';
     $('me-branch').textContent = b?.name ? (b.support ? `${b.name} (지원)` : b.name) : '';
@@ -1336,16 +1341,16 @@
     $('work-hours').classList.toggle('support-note', !!note);
     // 샤플형: 인사말 + 오늘 스케줄 카드 (근무 시간 · 점포)
     if ($('dgreet')) $('dgreet').textContent = me?.name ? `${me.name}님, 반가워요!` : '';
-    // 근무 일정이 등록돼 있으면 그 일정을 보여 줌 (2026-12-02)
+    // 오늘 근무 일정 (일정이 없으면 휴무, 2026-12-04)
     const sc = mySched.get(today);
+    const off = mySchedOff(today);
     if ($('sched-line')) {
-      $('sched-pill').textContent = sc ? (b?.support ? `${sc.shift_name} · 지원` : sc.shift_name) : b?.support ? '지원 근무' : hrs.special ? '단축근무일' : '근무';
+      $('sched-pill').textContent = off ? '휴무' : b?.support ? `${sc.shift_name} · 지원` : sc.shift_name;
       $('sched-line').textContent = !b?.name ? '소속 점포가 없습니다.'
-        : sc ? (sc.is_off ? `오늘은 휴무입니다 (${b.name})` : `${sc.shift_name} ${tmLabel(sc.start_time)}~${tmLabel(sc.end_time)} (${b.name})`)
-          : `근무 ${ws && we ? `${ws}~${we} ` : ''}(${b.name})`;
+        : off ? `오늘은 휴무입니다 (${b.name})` : `${sc.shift_name} ${tmLabel(sc.start_time)}~${tmLabel(sc.end_time)} (${b.name})`;
     }
     $('ot-date').value = today;
-    $('ot-start').value = (sc && !sc.is_off ? tmLabel(sc.end_time) : '') || we || '18:00';
+    $('ot-start').value = (off ? '' : tmLabel(sc.end_time)) || '18:00';
     const [h, m] = ($('ot-start').value).split(':').map(Number);
     $('ot-end').value = `${String((h + 2) % 24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     // 홈 '내 초과근무' 칸의 신청 양식도 같은 기본값
@@ -1367,12 +1372,12 @@
     const start = new Date(`${date}T${$(`${p}-start`).value}:00+09:00`);
     let end = new Date(`${date}T${$(`${p}-end`).value}:00+09:00`);
     if (end <= start) end = new Date(end.getTime() + 24 * 3600 * 1000); // 자정 넘김
-    const db = myBranchOn(date); // 그날 근무 점포 (지원 근무 반영)
-    const hrs = hoursFor(db?.id ?? null, date, db);
-    const we = hrs.end;
-    const ws = hrs.start;
-    if (we && ws && start < kstAt(date, we) && end > kstAt(date, ws)) {
-      return show(`${hrs.special ? '이 날은 단축근무일 근무시간' : '정규 근무시간'}(${tmLabel(ws)} ~ ${tmLabel(we)})과 겹칩니다. 정규 근무시간 밖에서만 신청할 수 있습니다.`, 'err');
+    const hrs = hoursFor(me.id, date); // 그날 근무 일정 (없음·휴무면 겹침 검사 없음)
+    if (!hrs.off) {
+      const ws = kstAt(date, hrs.start);
+      let we = kstAt(date, hrs.end);
+      if (we <= ws) we += 86400000;
+      if (start < we && end > ws) return show(`근무 일정 시간(${tmLabel(hrs.start)} ~ ${tmLabel(hrs.end)})과 겹칩니다. 근무 일정 밖에서만 신청할 수 있습니다.`, 'err');
     }
     const btn = e.submitter || e.target.querySelector('[type=submit]'); btn.disabled = true;
     const { error } = await sb.rpc('request_overtime', {
@@ -2001,16 +2006,13 @@
     $('h-fix-n').textContent = homeFix.length ? `${homeFix.length}건` : '';
     $('h-fix-list').innerHTML = homeFix.slice(0, 3).map((f) => hotRow('fix', f)).join('')
       + (homeFix.length > 3 ? `<p class="hmore">외 ${homeFix.length - 3}건 더 보기 ›</p>` : '') || '<p class="hempty">대기 중인 요청이 없습니다.</p>';
-    // 이번 주 일정 (월~일): 단축근무일 · 지원 근무
+    // 이번 주 일정 (월~일): 지원 근무
     const base = new Date(`${today}T12:00:00+09:00`);
     const dow = (base.getUTCDay() + 6) % 7; // 월=0
     const days = [...Array(7)].map((_, i) => shiftDate(today, i - dow));
     const WD = ['월', '화', '수', '목', '금', '토', '일'];
-    const specs = [...specialHours.values()];
-    const shortTm = (t) => { const s = tmLabel(t); return s.endsWith(':00') ? String(Number(s.slice(0, 2))) : s; }; // 14:00 → 14 (좁은 칸용)
     $('h-week').innerHTML = days.map((d, i) => {
       const items = [
-        ...specs.filter((h) => h.work_date === d && inScope(h.branch_id)).map((h) => `<span class="hchip short" title="${esc(h.note || '')}"><b>${esc(branchName(h.branch_id))}</b><span>${shortTm(h.work_start)}~${shortTm(h.work_end)}시</span></span>`),
         ...supports.filter((s) => s.start_date <= d && d <= s.end_date && (inScope(s.to_branch_id) || inScope(s.from_branch_id))).map((s) => `<span class="hchip sup"><b>${esc(s.person?.name || '')}</b><span>→ ${esc(s.to_branch?.name || '')}</span></span>`),
       ];
       return `<div class="hday${d === today ? ' today' : ''}${items.length ? '' : ' empty'}${i > 4 ? ' wkend' : ''}"><div class="hd-h"><span>${WD[i]}</span><b>${Number(d.slice(8))}</b></div><div class="hd-b">${items.join('')}</div></div>`;
@@ -2032,7 +2034,7 @@
     const dow = (base.getUTCDay() + 6) % 7; // 월=0
     const days = [...Array(7)].map((_, i) => shiftDate(today, i - dow));
     const [att, ot] = await Promise.all([
-      sb.from('attendance').select('*, branch:branches!attendance_branch_id_fkey(name, work_start, work_end)').eq('user_id', me.id)
+      sb.from('attendance').select('*, branch:branches!attendance_branch_id_fkey(name)').eq('user_id', me.id)
         .gte('work_date', shiftDate(days[0], -1)).lte('work_date', days[6]).order('clock_in'),
       sb.from('overtime_requests').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(50),
       homeOnce ? loadMySchedules() : null, // 근무 일정 (접속할 때 받은 것이 있으면 그대로)
@@ -2048,7 +2050,6 @@
     let n = 0; let reg = 0;
     $('s-week').innerHTML = days.map((d, i) => {
       const db = myBranchOn(d);
-      const h = hoursFor(db?.id ?? null, d, db);
       const mine = recs.filter((r) => r.work_date === d);
       if (mine.length) n += 1;
       mine.forEach((r) => { reg += regularMs(r); });
@@ -2056,7 +2057,6 @@
       const items = [
         ...(sc ? [`<span class="hchip sch ${schCls(sc)}"><b>${esc(sc.shift_name)}</b>${sc.is_off ? '' : `<span>${shortTm(sc.start_time)}~${shortTm(sc.end_time)}시</span>`}</span>`] : []),
         ...mine.map((r) => `<span class="hchip work"><b>${hm(r.clock_in)}~${r.clock_out ? hm(r.clock_out) : ''}</b></span>`),
-        ...(h.special ? [`<span class="hchip short" title="${esc(h.note || '')}"><b>단축</b><span>${shortTm(h.start)}~${shortTm(h.end)}시</span></span>`] : []),
         ...(db?.support ? [`<span class="hchip sup"><b>지원</b><span>${esc(db.name)}</span></span>`] : []),
       ];
       return `<div class="hday${d === today ? ' today' : ''}${items.length ? '' : ' empty'}${i > 4 ? ' wkend' : ''}"><div class="hd-h"><span>${WD[i]}</span><b>${Number(d.slice(8))}</b></div><div class="hd-b">${items.join('')}</div></div>`;
@@ -2169,7 +2169,7 @@
     const to = $(`${prefix}-to`).value;
     return fetchAll(() => {
       let q = sb.from('attendance')
-        .select('*, branch:branches!attendance_branch_id_fkey(name, work_start, work_end), profile:profiles!attendance_user_id_fkey(name), editor:profiles!attendance_updated_by_fkey(name)')
+        .select('*, branch:branches!attendance_branch_id_fkey(name), profile:profiles!attendance_user_id_fkey(name), editor:profiles!attendance_updated_by_fkey(name)')
         .gte('work_date', from).lte('work_date', to)
         .order('work_date', { ascending: false }).order('clock_in', { ascending: true }).order('id');
       if (fb === 'none') q = q.is('branch_id', null);
@@ -2217,6 +2217,7 @@
     const seq = ++personalSeq;
     if (!quiet) $('staff-summary').innerHTML = '<tr><td colspan="9" class="empty">불러오는 중...</td></tr>';
     const [att, ot] = await Promise.all([fetchRecords('p'), fetchApprovedOt('p')]);
+    if (!att.error) await ensureSched(att.data); // 정규 근무 계산용 근무 일정
     if (seq !== personalSeq) return; // 그 사이 조건이 바뀌어 새 조회가 시작됨 → 이전 결과는 버림
     const error = att.error || ot.error;
     if (error) { $('staff-summary').innerHTML = `<tr><td colspan="9" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
@@ -2237,6 +2238,7 @@
     const tbody = $('admin-records');
     if (!quiet) tbody.innerHTML = '<tr><td colspan="9" class="empty">불러오는 중...</td></tr>';
     const [att, ot, fx] = await Promise.all([fetchRecords('d'), fetchApprovedOt('d'), fetchFixes('d')]);
+    if (!att.error) await ensureSched(att.data); // 정규 근무 계산용 근무 일정
     if (seq !== dailySeq) return;
     const error = att.error || ot.error;
     if (error) { tbody.innerHTML = `<tr><td colspan="9" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
@@ -2449,7 +2451,8 @@
     let att; let otRes;
     try {
       await loadXlsx();
-      [att, otRes] = await Promise.all([fetchRecords(prefix), fetchApprovedOt(prefix), loadSpecialHours()]);
+      [att, otRes] = await Promise.all([fetchRecords(prefix), fetchApprovedOt(prefix)]);
+      if (!att.error) await ensureSched(att.data);
     } catch (e) { uiAlert(e.message); return; }
     finally { btn.disabled = false; btn.textContent = label; }
     if (att.error || otRes.error) return uiAlert(errMsg(att.error || otRes.error));
@@ -2543,20 +2546,19 @@
     ws['!rows'] = [{ hpt: 26 }];
 
     // ===== 시트2: 일별 상세 (직원 × 날짜, 기록 없는 날은 빈칸) =====
-    const detail = [['이름', '점포', ...(JG ? ['분류'] : []), '날짜', '요일', '정규 시작', '정규 종료', '출근', '퇴근', '휴게시간', '소정근로시간', '연장근로시간(승인)', '총 근무시간', '미승인 초과', '비고']];
+    const detail = [['이름', '점포', ...(JG ? ['분류'] : []), '날짜', '요일', '근무 시작', '근무 종료', '출근', '퇴근', '휴게시간', '소정근로시간', '연장근로시간(승인)', '총 근무시간', '미승인 초과', '비고']];
     list.forEach((p) => {
       dates.forEach((d) => {
         const r = rec.get(`${p.id}|${d}`);
         if (!r) { detail.push([p.name, branchName(p.branch_id), ...(JG ? [jobName(p.job_group_id)] : []), d, wdOf(d), '', '', '', '', '', '', '', '', '', '']); return; }
-        const b = r.branch || branches.find((x) => x.id === r.branch_id);
-        const hrs = hoursFor(r.branch_id, d, b);
+        const hrs = hoursFor(r.user_id, d);
         const brk = breakMs(regularMs(r));
         const reg = workRegMs(r);
         const ot = otOf(r);
         const extra = r.clock_out ? unapprovedMsForRow(r, otReqs) : 0;
         const memo = [
           r.home_branch_id && r.home_branch_id !== r.branch_id ? `지원 근무(${branchName(r.home_branch_id)} 소속)` : '',
-          hrs.special ? `단축근무일${hrs.note ? `(${hrs.note})` : ''}` : '', r.note || '',
+          hrs.off ? '휴무일 근무' : '', r.note || '',
         ].filter(Boolean).join(' / ');
         detail.push([p.name, r.branch?.name || branchName(r.branch_id), ...(JG ? [jobName(recJob(r))] : []), d, wdOf(d), tmLabel(hrs.start), tmLabel(hrs.end),
           hm(r.clock_in), r.clock_out ? hm(r.clock_out) : '미퇴근',
@@ -3937,71 +3939,13 @@
     return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
   }
 
-  // ---- 특정일 근무시간 (매니저: 점포 표의 '정규 근무시간' 칸에서 등록·삭제) ----
-  // 점포 칸 아래 표시: 오늘 이후 등록된 날짜 (많으면 5개까지 + 외 N건)
-  function specialChips(branchId) {
-    const today = ymd(new Date());
-    const list = [...specialHours.values()].filter((h) => h.branch_id === branchId && h.work_date >= today)
-      .sort((a, b) => a.work_date.localeCompare(b.work_date));
-    const shown = list.slice(0, 5).map((h) => `<span class="sh-chip" title="${esc(h.note || '')}">
-        ${dateLabel(h.work_date)} ${tmLabel(h.work_start)}~${tmLabel(h.work_end)}${h.note ? ` · ${esc(h.note)}` : ''}
-        <button type="button" class="sh-x" data-sh-del="${h.id}" title="삭제" aria-label="삭제">✕</button></span>`).join('');
-    return shown + (list.length > 5 ? `<span class="muted small">외 ${list.length - 5}건</span>` : '');
-  }
-  let shBranch = null;
-  function openSpecialDialog(b) {
-    shBranch = b;
-    $('sh-title').textContent = `단축근무일 - ${b.name}`;
-    $('sh-usual').textContent = `평소 근무시간 ${tmLabel(b.work_start) || '09:00'} ~ ${tmLabel(b.work_end) || '18:00'}`;
-    $('sh-date').value = ymd(new Date());
-    $('sh-start').value = '14:00';
-    $('sh-end').value = tmLabel(b.work_end) || '18:00';
-    $('sh-note').value = '';
-    showError($('sh-error'), '');
-    $('sh-dialog').showModal();
-  }
-  $('sh-cancel').addEventListener('click', () => $('sh-dialog').close());
-  $('sh-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!shBranch) return;
-    const row = {
-      branch_id: shBranch.id,
-      work_date: $('sh-date').value,
-      work_start: $('sh-start').value,
-      work_end: $('sh-end').value,
-      note: $('sh-note').value.trim() || null,
-    };
-    if (!row.work_date) return showError($('sh-error'), '날짜를 선택하세요.');
-    if (row.work_end <= row.work_start) return showError($('sh-error'), '종료 시각이 시작 시각보다 늦어야 합니다.');
-    const btn = e.submitter; btn.disabled = true;
-    const { error } = await sb.from('branch_special_hours').upsert(row, { onConflict: 'branch_id,work_date' });
-    btn.disabled = false;
-    if (error) return showError($('sh-error'), errMsg(error));
-    $('sh-dialog').close();
-    await loadSpecialHours();
-    renderBranches();
-  });
-  async function deleteSpecial(id) {
-    const h = [...specialHours.values()].find((x) => x.id === id);
-    if (!h || !await uiConfirm(`${branchName(h.branch_id)} ${dateLabel(h.work_date)}의 단축근무일(${tmLabel(h.work_start)}~${tmLabel(h.work_end)})을 삭제할까요?\n삭제하면 그날은 평소 근무시간으로 계산됩니다.`)) return;
-    const { error } = await sb.from('branch_special_hours').delete().eq('id', id);
-    if (error) return uiAlert(errMsg(error));
-    await loadSpecialHours();
-    renderBranches();
-  }
-
   function renderBranches() {
-    // 권역 매니저: 담당 점포만, 근무시간·특정일·위치만 수정 (사용 여부·삭제는 총괄)
+    // 권역 매니저: 담당 점포만, 이름·위치만 수정 (사용 여부·삭제는 총괄)
     { const bl = scopeBranches(); const loc = bl.filter((b) => hasLoc(b)).length;
       kpiFill('branch-list', [['점포', `${bl.length}곳`, 'main'], ['사용 중', `${bl.filter((b) => b.is_active).length}곳`], ['GPS 확인 사용', `${loc}곳`], ['위치 미설정', `${bl.length - loc}곳`, bl.length - loc ? 'warn' : '']]); }
     $('branch-list').innerHTML = scopeBranches().map((b) => `
       <tr data-id="${b.id}">
         <td><input type="text" value="${esc(b.name)}" maxlength="30" data-field="name"></td>
-        <td class="hours-cell">
-          <input type="time" class="time-input" value="${tmLabel(b.work_start) || '09:00'}" data-field="work_start"> ~
-          <input type="time" class="time-input" value="${tmLabel(b.work_end) || '18:00'}" data-field="work_end">
-          <div class="sh-chips">${specialChips(b.id)}<button type="button" class="btn small sh-add" data-sh-add>+ 단축근무일</button></div>
-        </td>
         <td class="loc-cell">
           <div class="addr-row">
             <input type="text" class="addr-input" value="${esc(b.address || '')}" data-field="address" placeholder="도로명 주소 입력">
@@ -4132,12 +4076,6 @@
     const tr = e.target.closest('tr[data-id]');
     if (!tr) return;
     const id = Number(tr.dataset.id);
-    if (e.target.matches('[data-sh-add]')) {
-      const b = branches.find((x) => x.id === id);
-      if (b) openSpecialDialog(b);
-      return;
-    }
-    if (e.target.matches('[data-sh-del]')) return deleteSpecial(Number(e.target.dataset.shDel));
     if (e.target.matches('[data-bsave]')) {
       const name = tr.querySelector('[data-field="name"]').value.trim();
       if (!name) return uiAlert('점포 이름을 입력하세요.');
@@ -4145,10 +4083,6 @@
       try { loc = parseCoords(tr.querySelector('[data-field="coords"]').value); } catch (err) { return uiAlert(err.message); }
       const radius = Number(tr.querySelector('[data-field="radius_m"]').value);
       if (!Number.isInteger(radius) || radius < 30 || radius > 2000) return uiAlert('허용 반경은 30~2000m 사이의 정수로 입력하세요.');
-      const workStart = tr.querySelector('[data-field="work_start"]').value;
-      const workEnd = tr.querySelector('[data-field="work_end"]').value;
-      if (!workStart || !workEnd) return uiAlert('정규 출근·퇴근 시간을 입력하세요.');
-      if (workEnd <= workStart) return uiAlert('정규 퇴근시간은 출근시간보다 늦어야 합니다.');
       const update = {
         name,
         is_active: tr.querySelector('[data-field="is_active"]').checked,
@@ -4156,8 +4090,6 @@
         lng: loc ? loc.lng : null,
         radius_m: radius,
         address: tr.querySelector('[data-field="address"]').value.trim() || null,
-        work_start: workStart,
-        work_end: workEnd,
       };
       e.target.disabled = true;
       const { error } = await sb.from('branches').update(update).eq('id', id);
@@ -4166,7 +4098,7 @@
       await loadBranches();
       renderBranches();
       if (me.branch_id === id) {
-        me.branch = { name, lat: update.lat, lng: update.lng, radius_m: radius, work_start: workStart, work_end: workEnd };
+        me.branch = { ...me.branch, name, lat: update.lat, lng: update.lng, radius_m: radius };
         setUserLabel();
         if (!isMgr()) { startGps(); setupOvertimeForm(); }
       }
@@ -4264,6 +4196,7 @@
         const c = chunks.shift();
         const { data, error } = await sb.rpc('set_schedules', { p_items: c });
         if (error) throw error;
+        schedCache.clear(); // 정규 근무 계산용 일정 캐시는 다시 받음
         out.saved += data.saved || 0; out.deleted += data.deleted || 0; out.errors.push(...(data.errors || []));
         done += c.length; onProgress?.(done, items.length);
       }
@@ -4563,7 +4496,6 @@
     schPalette('sch-m-palette', false);
     const [from, to] = monthRange(schM.ym);
     const today = ymd(new Date());
-    const hol = new Map([...specialHours.values()].filter((h) => h.branch_id === staff.find((s) => s.id === schM.uid)?.branch_id).map((h) => [h.work_date, h]));
     let html = `<thead><tr>${WD7.map((w, i) => `<th class="${i === 5 ? 'sat' : i === 6 ? 'sun' : ''}">${w}</th>`).join('')}</tr></thead><tbody><tr>`;
     const lead = wdIdx(from);
     for (let i = 0; i < lead; i++) html += '<td class="out"></td>';
@@ -4572,8 +4504,7 @@
       if (col === 7) { html += '</tr><tr>'; col = 0; }
       const s = schM.next.has(d) ? schM.next.get(d) : schM.cur.get(d);
       const changed = schM.next.has(d);
-      const sp = hol.get(d);
-      html += `<td class="${col === 5 ? 'sat' : col === 6 ? 'sun' : ''}${d === today ? ' today' : ''}${changed ? ' chg' : ''}" data-md="${d}"><span class="n">${Number(d.slice(8))}</span>${sp ? '<span class="hn">단축</span>' : ''}${s ? `<div class="c ${schCls(s)}">${esc(s.shift_name)}<span>${schTime(s)}</span></div>` : ''}</td>`;
+      html += `<td class="${col === 5 ? 'sat' : col === 6 ? 'sun' : ''}${d === today ? ' today' : ''}${changed ? ' chg' : ''}" data-md="${d}"><span class="n">${Number(d.slice(8))}</span>${s ? `<div class="c ${schCls(s)}">${esc(s.shift_name)}<span>${schTime(s)}</span></div>` : ''}</td>`;
       col += 1;
     }
     while (col < 7) { html += '<td class="out"></td>'; col += 1; }
@@ -4835,6 +4766,8 @@
       shiftTypes.length ? null : loadShiftTypes(),
     ]);
     mySched = new Map((data || []).map((s) => [s.work_date, s]));
+    // 정규 근무 계산용 캐시도 같이 채움 (기간 안에서 일정 없는 날 = 휴무)
+    for (let d = shiftDate(t, -14); d <= shiftDate(t, 35); d = shiftDate(d, 1)) schedCache.set(`${me.id}|${d}`, mySched.get(d) ? { user_id: me.id, ...mySched.get(d) } : null);
   }
 
   // ---------------------------------------------------------------

@@ -1504,3 +1504,27 @@ dialog.log-dialog { width: min(1100px, 96vw); max-width: 96vw; }
 button.dir-toggle { cursor:pointer; }
 .dir-toggle.on { background:#191919; color:#fff; }
 td > .dir-toggle { margin-left:0; }
+
+/* ===== 출근·퇴근 버튼 (2026-12-04 사용자): 출근 왼쪽·퇴근 오른쪽, 아래 QR 버튼과 같은 너비(반반)·같은 간격 ===== */
+.clock-card .clock-buttons { grid-template-columns: 1fr 1fr !important; gap: 8px !important; }
+.clock-card #clock-out-btn { order: 0 !important; }
+
+/* ===== 슈퍼바이저 홈 QR 버튼: 배너 오른쪽 검정 정사각 + QR 아이콘 + 점포명 (2026-12-04 사용자, 시안 2안) ===== */
+.hhead:has(.h-qr-btn:not([hidden])) { position: relative; padding-right: 130px !important; }
+.hhead .h-qr-btn { position: absolute; right: 28px; top: 50%; transform: translateY(-50%); margin: 0; z-index: 3;
+  width: 84px; height: 84px; flex-direction: column; justify-content: center; align-items: center; gap: 5px;
+  border-radius: 22px; background: #111; color: #fff; padding: 0 6px; font-size: 12px; font-weight: 800; }
+.hhead .h-qr-btn .qi { width: 40px; height: 40px; flex: none; }
+.hhead .h-qr-btn .qn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
+/* 슈퍼바이저 배너: 'Adecco' 글자는 오른쪽 위에 반듯하게, QR 버튼은 그 아래로 (2026-12-04 사용자) */
+html.tY.tR .hhead:has(.h-qr-btn:not([hidden])) { min-height: 170px; }
+html.tY.tR .hhead:has(.h-qr-btn:not([hidden]))::before { top: 16px !important; right: 28px !important; transform: none !important; font-size: 44px !important; color: rgba(255,255,255,.85) !important; }
+html.tY.tR .hhead .h-qr-btn { top: auto; bottom: 20px; transform: none; }
+@media (max-width: 900px) {
+  .hhead:has(.h-qr-btn:not([hidden])) { padding-right: 104px !important; }
+  .hhead .h-qr-btn { right: 18px; width: 72px; height: 72px; border-radius: 20px; font-size: 11px; }
+  .hhead .h-qr-btn .qi { width: 34px; height: 34px; }
+  html.tY.tR .hhead:has(.h-qr-btn:not([hidden])) { min-height: 140px; }
+  html.tY.tR .hhead:has(.h-qr-btn:not([hidden]))::before { top: 14px !important; right: 18px !important; font-size: 22px !important; }
+  html.tY.tR .hhead .h-qr-btn { bottom: 16px; }
+}

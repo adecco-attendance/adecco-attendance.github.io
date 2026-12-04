@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="style.css">
   <!-- 화면 디자인 (2026-11-23, 시안 D): 글꼴 Pretendard + 사이드바 레이아웃. 되돌리려면 아래 두 줄과 design.js 줄을 지우면 됨 -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="design.css?v=20261204j">
+  <link rel="stylesheet" href="design.css?v=20261204k">
 </head>
 <body>
   <div id="config-warning" class="banner" hidden>
@@ -117,7 +117,7 @@
         <div class="hcard h-week" id="h-week-card">
           <h3><span class="hic hic-week"></span>이번 주 일정<span class="hgo">›</span></h3>
           <div id="h-week" class="hweek"></div>
-          <p class="hlegend"><i class="hchip short"></i>단축근무일 <i class="hchip sup"></i>지원 근무</p>
+          <p class="hlegend"><i class="hchip sup"></i>지원 근무</p>
         </div>
         <div class="hcard h-me" id="h-me-card" data-go="employee" hidden>
           <h3><span class="hic hic-me"></span>내 출퇴근<span class="hgo">›</span></h3>
@@ -152,7 +152,7 @@
         <div class="hcard s-week" data-go="employee:records">
           <h3><span class="hic hic-week"></span>이번주 나의 근무<span class="hgo">›</span></h3>
           <div id="s-week" class="hweek"></div>
-          <p class="hlegend"><i class="hchip work"></i>출퇴근 <i class="hchip short"></i>단축근무일 <i class="hchip sup"></i>지원 근무<span id="s-wsum" class="hwsum"></span></p>
+          <p class="hlegend"><i class="hchip work"></i>출퇴근 <i class="hchip sup"></i>지원 근무<span id="s-wsum" class="hwsum"></span></p>
         </div>
         <div class="hcard s-ot" data-go="employee:ot">
           <h3><span class="hic hic-ot"></span>내 초과근무<b id="s-ot-n" class="hcount"></b><span class="hgo">›</span></h3>
@@ -630,7 +630,7 @@
         </form>
         <div class="table-wrap">
           <table class="stack">
-            <thead><tr><th>점포명</th><th>정규 근무시간</th><th>주소 / 위치 (위도, 경도)</th><th>허용 반경</th><th>소속 직원</th><th>사용</th><th>관리</th></tr></thead>
+            <thead><tr><th>점포명</th><th>주소 / 위치 (위도, 경도)</th><th>허용 반경</th><th>소속 직원</th><th>사용</th><th>관리</th></tr></thead>
             <tbody id="branch-list"></tbody>
           </table>
         </div>
@@ -861,26 +861,6 @@
     </form>
   </dialog>
 
-  <dialog id="sh-dialog">
-    <form id="sh-form" method="dialog" class="dialog-body" autocomplete="off">
-      <h3 id="sh-title">단축근무일</h3>
-      <p class="muted small" id="sh-usual" style="margin:0"></p>
-      <label>날짜 <input type="date" id="sh-date" required></label>
-      <div class="sh-times">
-        <label>시작 <input type="time" id="sh-start" required value="14:00"></label>
-        <label>종료 <input type="time" id="sh-end" required value="18:00"></label>
-      </div>
-      <label>메모 (선택) <input type="text" id="sh-note" maxlength="50" placeholder="예) 재고 조사로 단축 근무"></label>
-      <p class="muted small" style="margin:0">같은 날짜로 다시 등록하면 시간이 바뀝니다.</p>
-      <p id="sh-error" class="error" hidden></p>
-      <div class="dialog-actions">
-        <span class="spacer"></span>
-        <button type="button" class="btn" id="sh-cancel">취소</button>
-        <button type="submit" class="btn primary">등록</button>
-      </div>
-    </form>
-  </dialog>
-
   <dialog id="map-dialog" class="map-dialog">
     <div class="dialog-body">
       <h3 id="map-title">점포 위치 선택</h3>
@@ -916,7 +896,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js?v=20261202b"></script>
-  <script src="app.js?v=20261204j"></script>
+  <script src="app.js?v=20261204k"></script>
   <script src="design.js?v=20261203r"></script>
 </body>
 </html>
