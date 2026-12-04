@@ -4391,7 +4391,7 @@
       });
       // 다른 점포에서 지원 오는 사람 (2026-12-04 사용자): 지원 날만 일정, 나머지 날은 빈 회색 칸
       if (guests.length) {
-        body += `<tr class="grp sgst"><td colspan="8">근무 지원<span>${guests.length}명</span></td></tr>`;
+        body += `<tr class="grp sgst"><td colspan="8">지원<span>${guests.length}명</span></td></tr>`;
         guests.forEach((g) => {
           const isIn = (d) => supportOn(g.p.id, d)?.to_branch_id === b.id;
           const cells = days.map((d, i) => cellHtml(g.p, d, i, isIn(d) ? 'guest' : 'na')).join('');
@@ -4418,7 +4418,7 @@
       if (show.length > 1) list += `<p class="sday-grp">${esc(b.name)}</p>`;
       ppl.forEach((p) => { list += dayRow(p, '', supportOn(p.id, d)); });
       const guests = schGuests(b.id, [d]);
-      if (guests.length) { list += '<p class="sday-grp sgst">근무 지원</p>'; guests.forEach((g) => { list += dayRow(g.p, `${esc(g.from)} 소속`, null); }); }
+      if (guests.length) { list += '<p class="sday-grp sgst">지원</p>'; guests.forEach((g) => { list += dayRow(g.p, `${esc(g.from)} 소속`, null); }); }
     });
     $('sch-day').innerHTML = `<div class="sday-nav"><button type="button" class="sch-nav" data-dn="-1">‹</button><b>${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일 (${WD7[schDayI]})</b><button type="button" class="sch-nav" data-dn="1">›</button></div>${list || '<p class="empty">직원이 없습니다.</p>'}`;
   }
