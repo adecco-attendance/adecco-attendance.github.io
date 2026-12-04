@@ -1655,3 +1655,23 @@ select:not([multiple]) { -webkit-appearance: none; appearance: none; cursor: poi
 .dsel.sheet .dsel-title { display: block; font-size: 16px; font-weight: 800; padding: 0 10px 8px; }
 .dsel.sheet .dsel-list { max-height: 55vh; }
 .dsel.sheet .dsel-list button { min-height: 50px; font-size: 16px; }
+
+/* ===== 일자별 근무현황: 수정 이력 통합 (2026-12-04 사용자, 수정 이력 창 삭제) ===== */
+.rec-act { white-space: nowrap; text-align: right; }
+.lg-badge { display: inline-block; border: 0; border-radius: 999px; background: #f2f4f6; color: #4e5968; font: inherit; font-size: 12px; font-weight: 700; padding: 4px 10px; margin-right: 6px; cursor: pointer; vertical-align: middle; }
+.lg-badge:hover, .lg-badge.on { background: #ffe4df; color: #c4302b; }
+i.lg-badge { font-style: normal; cursor: default; }
+.lg-badge.del { background: #eceef1; color: #6b7684; }
+tr.log-row td, tr.log-del td { padding: 0 10px 6px !important; border-top: 0 !important; background: transparent; }
+.logline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; background: #f7f7f8; border-radius: 10px; padding: 7px 12px; font-size: 13px; color: #333d4b; }
+.logline .lg-t b { color: #191919; }
+.logline .lg-w { margin-left: auto; font-size: 12px; color: #8b95a1; }
+tr.log-del .logline { background: #f2f3f5; color: #8b95a1; }
+tr.log-del .logline .lg-t { text-decoration: none; }
+@media (max-width: 600px) {
+  .logline .lg-w { margin-left: 0; flex-basis: 100%; }
+  /* 휴대폰: 이력 줄은 카드로 따로 띄우지 않고 위 기록 카드에 붙여서 */
+  table.stack tr.log-row, table.stack tr.log-del { margin: -8px 0 8px !important; padding: 0 12px !important; border: 0 !important; box-shadow: none !important; background: transparent !important; }
+  table.stack tr.log-row > td, table.stack tr.log-del > td { display: block; padding: 0 0 4px !important; text-align: left !important; }
+  table.stack tr.log-row > td::before, table.stack tr.log-del > td::before { content: none !important; }
+}

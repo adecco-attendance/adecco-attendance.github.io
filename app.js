@@ -2308,24 +2308,54 @@
   let dailyOt = [];
   let dailyFix = [];
   let dailyFixOnly = false;
+  let dailyLogs = []; // 출퇴근 기록 수정 이력 (DB 24절 attendance_logs) — 기록 줄 아래 펼침 (2026-12-04 사용자: 수정 이력 창 대신 일자별에 통합)
+  const logOpen = new Set();
   let dailySeq = 0;
   async function loadDaily(quiet = false) {
     if (!$('d-from').value || !$('d-to').value) return;
     const seq = ++dailySeq;
     const tbody = $('admin-records');
-    if (!quiet) tbody.innerHTML = '<tr><td colspan="9" class="empty">불러오는 중...</td></tr>';
-    const [att, ot, fx] = await Promise.all([fetchRecords('d'), fetchApprovedOt('d'), fetchFixes('d')]);
+    if (!quiet) tbody.innerHTML = '<tr><td colspan="8" class="empty">불러오는 중...</td></tr>';
+    const [att, ot, fx, lg] = await Promise.all([fetchRecords('d'), fetchApprovedOt('d'), fetchFixes('d'), fetchLogs()]);
     if (!att.error) await ensureSched(att.data); // 정규 근무 계산용 근무 일정
     if (seq !== dailySeq) return;
     const error = att.error || ot.error;
-    if (error) { tbody.innerHTML = `<tr><td colspan="9" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
+    if (error) { tbody.innerHTML = `<tr><td colspan="8" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
     const data = att.data.filter((r) => nameHit('d', r.profile?.name) && jobHit('d', recJob(r)));
     dailyRows = data;
     dailyOt = ot.data;
     dailyFix = fx.error ? [] : fx.data.filter((f) => nameHit('d', f.profile?.name)); // 대기 중인 기록 수정 요청
+    dailyLogs = lg.error ? [] : lg.data.filter((l) => nameHit('d', l.user_name));
     if (quiet !== true) { dayOpen = new Set(data.length ? [data[0].work_date] : []); dayLimit.clear(); } // 새로 조회: 가장 최근 날짜만 펼침
     renderDaily();
   }
+
+  // 조회 조건(기간·점포·직원)의 수정 이력. 최근 것부터
+  function fetchLogs() {
+    const from = $('d-from').value; const to = $('d-to').value; const fb = $('d-branch').value; const fu = $('d-user').value;
+    return fetchAll(() => {
+      let q = sb.from('attendance_logs').select('*').gte('work_date', from).lte('work_date', to)
+        .order('changed_at', { ascending: false }).order('id', { ascending: false });
+      if (fb === 'none') q = q.is('branch_id', null); else if (fb) q = q.eq('branch_id', fb);
+      if (fu) q = q.eq('user_id', fu);
+      return q;
+    });
+  }
+  // 이력 한 줄: 바뀐 것만 (사용자: 알 필요 없는 정보는 보여 주지 않음)
+  const logWho = (l) => `${esc(l.changed_by_name || (l.changed_by ? '알 수 없음' : '시스템'))} · ${ymd(l.changed_at).slice(5).replace('-', '/')} ${hm(l.changed_at)}${l.via === 'fix_request' ? ' · 수정 요청 승인' : ''}`;
+  const logSpan = (a, b) => `${a ? hm(a) : '없음'} → <b>${b ? hm(b) : '없음'}</b>`;
+  function logText(l) {
+    if (l.action === 'insert') return `추가 <b>${hm(l.new_in)}~${l.new_out ? hm(l.new_out) : '퇴근 없음'}</b>`;
+    if (l.action === 'before') return '수정';
+    if (l.action === 'delete') return '삭제';
+    const parts = [];
+    if (hm(l.old_in) !== hm(l.new_in)) parts.push(`출근 ${logSpan(l.old_in, l.new_in)}`);
+    if ((l.old_out ? hm(l.old_out) : '') !== (l.new_out ? hm(l.new_out) : '')) parts.push(`퇴근 ${logSpan(l.old_out, l.new_out)}`);
+    if ((l.old_note || '') !== (l.new_note || '')) parts.push(`비고 <b>${esc(l.new_note || '삭제')}</b>`);
+    return parts.join(' · ') || '수정';
+  }
+  const logRowHtml = (l) => `<tr class="log-row"><td colspan="8"><div class="logline"><span class="lg-t">${logText(l)}</span><span class="lg-w">${logWho(l)}</span></div></td></tr>`;
+  const logDelRow = (l) => `<tr class="log-del"><td colspan="8"><div class="logline"><span class="lg-t"><b>${esc(l.user_name || '')}</b> ${l.old_in ? hm(l.old_in) : ''}~${l.old_out ? hm(l.old_out) : '퇴근 없음'} <i class="lg-badge del">삭제됨</i></span><span class="lg-w">${logWho(l)}</span></div></td></tr>`;
 
   // 날짜별 접기 상태: 펼친 날짜, 날짜별로 보여 줄 인원 수
   let dayOpen = new Set();
@@ -2334,7 +2364,7 @@
   // 기록 수정 요청 줄 (해당 기록 바로 아래, 기록 추가 요청은 그 날짜 묶음 끝)
   const fixReqRow = (f) => {
     const self = noSelf() && f.user_id === me.id;
-    return `<tr class="fix-req"><td colspan="9"><div class="fixreq">
+    return `<tr class="fix-req"><td colspan="8"><div class="fixreq">
       <i class="hkind fix">${f.kind === 'add' ? '출퇴근 누락 신청' : '수정 요청'}</i>
       ${f.kind === 'add' ? `<b>${esc(f.profile?.name || '')}</b><span class="muted small">${esc(f.branch?.name || '미지정')}</span>` : ''}
       <span class="fixreq-t">${f.kind === 'add' ? '' : `${hm(f.old_in)}~${f.old_out ? hm(f.old_out) : '퇴근 없음'} → `}<b>${hm(f.req_in)}~${hm(f.req_out)}</b> · ${esc(f.reason || '')}</span>
@@ -2345,11 +2375,15 @@
     const tbody = $('admin-records');
     const fixByAtt = new Map(dailyFix.filter((f) => f.kind === 'modify' && f.attendance_id).map((f) => [f.attendance_id, f]));
     const fixAdds = dailyFix.filter((f) => f.kind === 'add');
+    const logsByAtt = new Map();
+    dailyLogs.forEach((l) => { if (l.attendance_id && l.action !== 'delete') { if (!logsByAtt.has(l.attendance_id)) logsByAtt.set(l.attendance_id, []); logsByAtt.get(l.attendance_id).push(l); } });
+    const liveIds = new Set(dailyRows.map((r) => r.id));
+    const dels = dailyFixOnly ? [] : dailyLogs.filter((l) => l.action === 'delete' && !liveIds.has(l.attendance_id));
     const nFix = fixByAtt.size + fixAdds.length;
     if (!nFix) dailyFixOnly = false;
     const data = dailyFixOnly ? dailyRows.filter((r) => fixByAtt.has(r.id)) : dailyRows; // '수정 요청' 숫자 카드를 누르면 요청 있는 기록만
     $('d-tools').hidden = !data.length;
-    if (!data.length && !fixAdds.length) { tbody.innerHTML = `<tr><td colspan="9" class="empty">${nameQ('d') ? `"${esc(nameQ('d'))}" 이름의 기록이 없습니다.` : '기록이 없습니다.'}</td></tr>`; kpiFill('admin-records', null); $('admin-summary').textContent = ''; return; }
+    if (!data.length && !fixAdds.length && !dels.length) { tbody.innerHTML = `<tr><td colspan="8" class="empty">${nameQ('d') ? `"${esc(nameQ('d'))}" 이름의 기록이 없습니다.` : '기록이 없습니다.'}</td></tr>`; kpiFill('admin-records', null); $('admin-summary').textContent = ''; return; }
     const workMs = (r) => regularMs(r) + approvedOtMsForRow(r, dailyOt);
 
     // 날짜별 그룹 (data는 날짜 내림차순, 같은 날은 출근 빠른 순) + 기록 추가 요청만 있는 날짜
@@ -2357,11 +2391,15 @@
     data.forEach((r) => {
       const last = groups[groups.length - 1];
       if (last && last.date === r.work_date) last.rows.push(r);
-      else groups.push({ date: r.work_date, rows: [r], adds: [] });
+      else groups.push({ date: r.work_date, rows: [r], adds: [], dels: [] });
     });
     fixAdds.forEach((f) => {
       const g = groups.find((x) => x.date === f.work_date);
-      if (g) g.adds.push(f); else groups.push({ date: f.work_date, rows: [], adds: [f] });
+      if (g) g.adds.push(f); else groups.push({ date: f.work_date, rows: [], adds: [f], dels: [] });
+    });
+    dels.forEach((l) => {
+      const g = groups.find((x) => x.date === l.work_date);
+      if (g) (g.dels = g.dels || []).push(l); else groups.push({ date: l.work_date, rows: [], adds: [], dels: [l] });
     });
     groups.sort((a, b) => b.date.localeCompare(a.date));
     dayGroups = groups;
@@ -2371,13 +2409,16 @@
       const gFix = g.rows.filter((r) => fixByAtt.has(r.id)).length + g.adds.length;
       const isOpen = dailyFixOnly || dayOpen.has(g.date);
       const head = `
-      <tr class="day-head${isOpen ? ' open' : ''}" data-day="${g.date}"><td colspan="9"><span class="day-caret">▸</span>${dateLabel(g.date)}
+      <tr class="day-head${isOpen ? ' open' : ''}" data-day="${g.date}"><td colspan="8"><span class="day-caret">▸</span>${dateLabel(g.date)}
         <span class="day-meta">출근 ${g.rows.length}명${open ? ` · 미퇴근 ${open}건` : ''} · 근무시간 합계 ${fmtDur(total)}</span>${gFix ? ` <i class="hkind fix">수정 요청 ${gFix}건</i>` : ''}</td></tr>`;
       if (!isOpen) return head;
       const lim = dayLimit.get(g.date) || PAGE;
       return head + g.rows.slice(0, lim).map((r) => {
         const extra = unapprovedMsForRow(r, dailyOt);
         const canEdit = !(noSelf() && r.user_id === me.id);
+        const logs = logsByAtt.get(r.id) || [];
+        const lOpen = logOpen.has(r.id);
+        const badge = logs.length ? `<button type="button" class="lg-badge${lOpen ? ' on' : ''}" data-logt="${r.id}">수정됨${logs.length > 1 ? ` ${logs.length}` : ''}</button>` : '';
         return `
       <tr class="rec">
         <td>${esc(r.branch?.name || '미지정')}</td>
@@ -2387,13 +2428,12 @@
         <td>${fmtDur(regularMs(r))}</td>
         <td>${fmtDur(approvedOtMsForRow(r, dailyOt))}${extra >= UNAPPROVED_SHOW_MS ? `<span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}</td>
         <td class="note">${esc(r.note)}</td>
-        <td class="edited">${r.updated_at ? `<button type="button" class="log-link" data-log="${r.id}" title="수정 이력 보기">${esc(r.editor?.name || '알 수 없음')} · ${ymd(r.updated_at).slice(5)} ${hm(r.updated_at)}</button>` : ''}</td>
-        <td>${noSelf() && r.user_id === me.id ? '<span class="muted small">매니저 처리</span>' : `<button class="btn small" data-edit="${r.id}">수정</button>`}</td>
+        <td class="rec-act">${badge}${noSelf() && r.user_id === me.id ? '<span class="muted small">매니저 처리</span>' : `<button class="btn small" data-edit="${r.id}">수정</button>`}</td>
         ${mSum(`<b>${esc(r.profile?.name)}</b><span class="ms-sub">${esc(r.branch?.name || '미지정')}${r.home_branch_id && r.home_branch_id !== r.branch_id ? ' · 지원' : ''}</span>`,
           `${hm(r.clock_in)} ~ ${r.clock_out ? hm(r.clock_out) : '<span class="tag-open">미퇴근</span>'}${r.clock_out ? ` · <b>${fmtDur(workMs(r))}</b>` : ''}${extra >= UNAPPROVED_SHOW_MS ? ` <span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}`,
-          canEdit ? `<button class="btn small" data-edit="${r.id}">수정</button>` : '')}
-      </tr>${fixByAtt.has(r.id) ? fixReqRow(fixByAtt.get(r.id)) : ''}`;
-      }).join('') + moreRow(`d:${g.date}`, Math.min(lim, g.rows.length), g.rows.length, 9, '명') + g.adds.map(fixReqRow).join('');
+          `${badge}${canEdit ? `<button class="btn small" data-edit="${r.id}">수정</button>` : ''}`)}
+      </tr>${lOpen ? logs.map(logRowHtml).join('') : ''}${fixByAtt.has(r.id) ? fixReqRow(fixByAtt.get(r.id)) : ''}`;
+      }).join('') + moreRow(`d:${g.date}`, Math.min(lim, g.rows.length), g.rows.length, 8, '명') + g.adds.map(fixReqRow).join('') + (g.dels || []).map(logDelRow).join('');
     }).join('');
     const total = data.reduce((s, r) => s + workMs(r), 0);
     const open = data.filter((r) => !r.clock_out).length;
@@ -2654,68 +2694,12 @@
   $('summary-csv-btn').addEventListener('click', (e) => exportAttendance('p', e.currentTarget));
 
   $('admin-records').addEventListener('click', (e) => {
-    const lg = e.target.closest('[data-log]')?.dataset.log;
-    if (lg) { openLogs({ attendanceId: Number(lg) }); return; }
+    const lt = e.target.closest('[data-logt]')?.dataset.logt;
+    if (lt) { e.stopPropagation(); const id = Number(lt); if (logOpen.has(id)) logOpen.delete(id); else logOpen.add(id); renderDaily(); return; }
     const id = e.target.closest('[data-edit]')?.dataset.edit;
     if (id) openEdit(dailyRows.find((r) => String(r.id) === id));
   });
 
-  // ---- 출퇴근 기록 수정 이력 (2026-12-02, DB 24절 attendance_logs: 서버가 자동으로 남김) ----
-  //  기록 한 건(일자별 '기록 수정' 칸) 또는 일자별 조회 조건(기간·점포·직원) 전체 (삭제된 기록 포함)
-  const LOG_ACT = { insert: '추가', update: '수정', delete: '삭제', before: '이전 기록' };
-  const logAct = (l) => (l.via === 'fix_request' ? `${LOG_ACT[l.action] || l.action} (근태 수정 요청 승인)` : LOG_ACT[l.action] || l.action);
-  const logTm = (v) => (v ? hm(v) : '');
-  const logChg = (a, b, f = logTm) => {
-    if (a === undefined) return esc(f(b));
-    const x = f(a); const y = f(b);
-    return x === y ? esc(y) : `<span class="lg-old">${esc(x) || '없음'}</span> → <b>${esc(y) || '없음'}</b>`;
-  };
-  let logRows = [];
-  let logTitle = '';
-  async function openLogs({ attendanceId = null } = {}) {
-    $('log-list').innerHTML = '<tr><td colspan="8" class="empty">불러오는 중...</td></tr>';
-    const from = $('d-from').value; const to = $('d-to').value;
-    const fb = $('d-branch').value; const fu = $('d-user').value;
-    logTitle = attendanceId ? '출퇴근 기록 수정 이력' : `수정 이력 · ${from} ~ ${to}`;
-    $('log-title').textContent = logTitle;
-    $('log-dialog').showModal();
-    const { data, error } = await fetchAll(() => {
-      let q = sb.from('attendance_logs').select('*').order('changed_at', { ascending: false }).order('id', { ascending: false });
-      if (attendanceId) return q.eq('attendance_id', attendanceId);
-      q = q.gte('work_date', from).lte('work_date', to);
-      if (fb === 'none') q = q.is('branch_id', null); else if (fb) q = q.eq('branch_id', fb);
-      if (fu) q = q.eq('user_id', fu);
-      return q;
-    });
-    if (error) { $('log-list').innerHTML = `<tr><td colspan="8" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
-    logRows = data;
-    $('log-xlsx').hidden = !data.length;
-    $('log-list').innerHTML = data.map((l) => {
-      const old = l.action === 'insert' || l.action === 'before' ? undefined : l;
-      const oi = old ? l.old_in : undefined; const oo = old ? l.old_out : undefined; const on = old ? l.old_note : undefined;
-      const ni = l.action === 'delete' ? null : l.new_in; const no = l.action === 'delete' ? null : l.new_out; const nn = l.action === 'delete' ? null : l.new_note;
-      return `<tr class="lg-${l.action}">
-        <td>${ymd(l.changed_at).slice(5).replace('-', '/')} ${hm(l.changed_at)}</td>
-        <td>${esc(l.changed_by_name || (l.changed_by ? '알 수 없음' : '시스템'))}</td>
-        <td><span class="lg-act">${esc(logAct(l))}</span></td>
-        <td>${esc(l.user_name || '')}</td>
-        <td>${l.work_date ? dateLabel(l.work_date) : ''}</td>
-        <td>${logChg(oi, ni)}</td>
-        <td>${logChg(oo, no)}</td>
-        <td>${logChg(on, nn, (v) => v || '')}</td>
-      </tr>`;
-    }).join('') || '<tr><td colspan="8" class="empty">수정 이력이 없습니다.</td></tr>';
-  }
-  $('log-btn').addEventListener('click', () => openLogs());
-  $('log-close').addEventListener('click', () => $('log-dialog').close());
-  $('log-xlsx').addEventListener('click', () => {
-    const t = (v) => (v ? `${ymd(v)} ${hm(v)}` : '');
-    downloadXlsx(`수정이력_${$('d-from').value}_${$('d-to').value}.xlsx`, [
-      ['수정 일시', '수정한 사람', '구분', '직원', '근무일', '점포', '출근(전)', '출근(후)', '퇴근(전)', '퇴근(후)', '비고(전)', '비고(후)'],
-      ...logRows.map((l) => [t(l.changed_at), l.changed_by_name || '', logAct(l), l.user_name || '', l.work_date || '', branchName(l.branch_id),
-        t(l.old_in), l.action === 'delete' ? '' : t(l.new_in), t(l.old_out), l.action === 'delete' ? '' : t(l.new_out), l.old_note || '', l.action === 'delete' ? '' : l.new_note || '']),
-    ], { sheetName: '수정 이력' });
-  });
   $('add-record-btn').addEventListener('click', () => openEdit(null));
 
   function openEdit(row) {
