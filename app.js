@@ -3085,10 +3085,14 @@
       ...scopeBranches().filter((b) => b.is_active).map((b) => [b.name]),
       ...(FEATURE_JOB_GROUPS ? [[], ['분류 목록'], ...jobGroups.map((g) => [g.name])] : []),
     ];
+    // 권한 칸은 엑셀 드롭다운으로 고름 (2026-12-04 사용자), 목록 밖 값은 막음
+    const roleCol = colName(BULK_HEAD.indexOf('권한'));
+    const roles = isHQ() ? ['일반 사용자', '슈퍼바이저', '권역 매니저', '총괄 매니저'] : ['일반 사용자', '슈퍼바이저'];
     // 아이디·비밀번호 칸은 텍스트 서식 (00123 같은 사번이 123으로 바뀌지 않게)
     downloadXlsx('직원_일괄등록_양식.xlsx', [BULK_HEAD], {
       sheetName: '직원 명단', textCols: BULK_TEXT_COLS, blankRows: BULK_MAX, filter: false,
       sheets: [{ name: '작성 안내', lines: guide }],
+      lists: [{ sqref: `${roleCol}2:${roleCol}${BULK_MAX + 1}`, src: `"${roles.join(',')}"`, strict: true }],
     });
   });
 
