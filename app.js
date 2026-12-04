@@ -10,8 +10,14 @@
 
   // ⚠ 직원 분류(근무조/직무) 기능 스위치 — 아직 적용 보류 중 (DB에 job_groups 표·칸이 없음)
   //   적용할 때: schema.sql 16절 마이그레이션 + manage-staff 배포 후 true 로 바꿈
-  const FEATURE_JOB_GROUPS = false;
+  // 매니저 직접 관리 직원 (2026-12-04): 'position' = 권한을 환급요원·점포관리요원으로 나눔 (**사이트 적용 방식**, DB 32절)
+  //   점포관리요원은 슈퍼바이저에게 아예 안 보이고 그 점포 담당 권역 매니저·총괄 매니저만 관리 (DB 규칙 sv_sees)
+  //   'staff'(직원마다 관리 담당)·'group'(직원 분류마다)은 시연용 다른 안 — 미리보기(?direct=staff|group)에서만, DB 칸 없음
+  const MGR_DIRECT_MODE = window.__PREVIEW_MGR_DIRECT || 'position';
+  const FEATURE_JOB_GROUPS = false || MGR_DIRECT_MODE === 'group';
   if (!FEATURE_JOB_GROUPS) document.querySelectorAll('.feat-job').forEach((el) => { el.hidden = true; });
+  if (!MGR_DIRECT_MODE || MGR_DIRECT_MODE === 'position') document.querySelectorAll('.feat-direct').forEach((el) => { el.hidden = true; });
+  if (MGR_DIRECT_MODE !== 'staff') document.querySelectorAll('.feat-direct-staff').forEach((el) => { el.hidden = true; });
 
   if (!CFG.SUPABASE_URL || CFG.SUPABASE_URL.includes('YOUR-PROJECT')) {
     $('config-warning').hidden = false;
@@ -1485,6 +1491,10 @@
     if (na) { const cur = na.value; na.innerHTML = jobOptions(null); na.value = cur; }
   }
   const jobName = (id) => jobGroups.find((g) => g.id === id)?.name || '';
+  // 매니저 직접 관리 직원인지 (MGR_DIRECT_MODE)
+  const isDirect = (s) => (MGR_DIRECT_MODE === 'position' ? s.position === 'store' && !s.is_admin && !s.is_region_manager && !s.is_branch_manager
+    : MGR_DIRECT_MODE === 'staff' ? !!s.mgr_direct
+    : MGR_DIRECT_MODE === 'group' ? !!jobGroups.find((g) => g.id === s.job_group_id)?.mgr_direct : false);
   const jobOptions = (cur) => `<option value="">(미지정)</option>${jobGroups.map((g) => `<option value="${g.id}" ${g.id === cur ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}`;
   // 분류 필터: '' 전체, 'none' 미지정, 그 외 id
   const matchJob = (jobId, f) => (!f ? true : f === 'none' ? jobId == null : String(jobId) === f);
@@ -1497,7 +1507,10 @@
     $('job-form').hidden = !isHQ();
     $('job-list').innerHTML = jobGroups.map((g) => {
       const n = staff.filter((s) => s.job_group_id === g.id && !s.deleted_at && isWorker(s)).length;
-      return `<span class="job-chip" data-id="${g.id}">${esc(g.name)} <span class="muted small">${n}명</span>${isHQ() ? `
+      const dir = MGR_DIRECT_MODE === 'group'
+        ? (isHQ() ? `<button type="button" class="dir-toggle${g.mgr_direct ? ' on' : ''}" data-job-direct title="누르면 관리 담당이 바뀝니다">${g.mgr_direct ? '매니저 직접 관리' : '슈퍼바이저 관리'}</button>`
+          : `<span class="dir-toggle${g.mgr_direct ? ' on' : ''}">${g.mgr_direct ? '매니저 직접 관리' : '슈퍼바이저 관리'}</span>`) : '';
+      return `<span class="job-chip" data-id="${g.id}">${esc(g.name)} <span class="muted small">${n}명</span>${dir}${isHQ() ? `
         <button type="button" class="sh-x" data-job-rename title="이름 바꾸기" aria-label="이름 바꾸기">✎</button>
         <button type="button" class="sh-x" data-job-del title="삭제" aria-label="삭제">✕</button>` : ''}</span>`;
     }).join('') || `<span class="muted small">${isHQ() ? '아직 분류가 없습니다. 오른쪽에 이름을 입력해 추가하세요.' : '아직 분류가 없습니다. 분류는 총괄 매니저가 만듭니다.'}</span>`;
@@ -1517,7 +1530,12 @@
     if (!chip) return;
     const g = jobGroups.find((x) => x.id === Number(chip.dataset.id));
     if (!g) return;
-    if (e.target.matches('[data-job-rename]')) {
+    if (e.target.matches('[data-job-direct]')) {
+      const to = !g.mgr_direct;
+      if (!await uiConfirm(`'${g.name}' 분류 직원을 ${to ? '매니저가 직접 관리할까요?\n슈퍼바이저 화면에서는 이 분류 직원이 보이지 않게 됩니다.' : '다시 슈퍼바이저가 관리할까요?'}`)) return;
+      const { error } = await sb.from('job_groups').update({ mgr_direct: to }).eq('id', g.id);
+      if (error) return uiAlert(errMsg(error));
+    } else if (e.target.matches('[data-job-rename]')) {
       const name = await uiPrompt('분류 이름을 바꿉니다.', g.name);
       if (name === null || !name.trim() || name.trim() === g.name) return;
       const { error } = await sb.from('job_groups').update({ name: name.trim() }).eq('id', g.id);
@@ -2814,11 +2832,18 @@
 
   // 권한: 일반 사용자(user) / 슈퍼바이저(supervisor, 소속 점포 관리) / 매니저(manager, 전체 관리)
   //  권역 매니저는 일반 사용자·슈퍼바이저만 지정 가능 (매니저 권한은 총괄만)
-  const ROLES = [['user', '일반 사용자'], ['supervisor', '슈퍼바이저'], ['region', '권역 매니저'], ['manager', '총괄 매니저']];
-  const roleOf = (s) => (s.is_admin ? 'manager' : s.is_region_manager ? 'region' : s.is_branch_manager ? 'supervisor' : 'user');
-  const roleOptions = (cur) => ROLES.filter(([v]) => isHQ() || v === 'user' || v === 'supervisor' || v === cur)
+  // 포지션 방식(MGR_DIRECT_MODE 'position', 2026-12-04 시연): '일반 사용자' 대신 환급요원·점포관리요원 (기능은 같음, profiles.position)
+  //   슈퍼바이저에게는 환급요원만 보이고, 점포관리요원은 권역·총괄 매니저만 관리
+  const POS = MGR_DIRECT_MODE === 'position';
+  const WORKER_ROLES = POS ? ['refund', 'store'] : ['user'];
+  const ROLES = [...(POS ? [['refund', '환급요원'], ['store', '점포관리요원']] : [['user', '일반 사용자']]),
+    ['supervisor', '슈퍼바이저'], ['region', '권역 매니저'], ['manager', '총괄 매니저']];
+  const roleOf = (s) => (s.is_admin ? 'manager' : s.is_region_manager ? 'region' : s.is_branch_manager ? 'supervisor'
+    : POS ? (s.position === 'store' ? 'store' : 'refund') : 'user');
+  const roleOptions = (cur) => ROLES.filter(([v]) => isHQ() || WORKER_ROLES.includes(v) || v === 'supervisor' || v === cur)
     .map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`).join('');
-  const roleFlags = (role) => ({ is_admin: role === 'manager', is_region_manager: role === 'region', is_branch_manager: role === 'supervisor' });
+  const roleFlags = (role) => ({ is_admin: role === 'manager', is_region_manager: role === 'region', is_branch_manager: role === 'supervisor',
+    ...(POS ? { position: role === 'refund' || role === 'store' ? role : null } : {}) });
   const isMgrRow = (s) => s.is_admin || s.is_region_manager; // 매니저 계정 (권역 매니저는 고칠 수 없음)
 
   // 직원 관리
@@ -2836,9 +2861,9 @@
     const curNa = $('na-branch').value;
     $('na-branch').innerHTML = branchOptions({ onlyActive: true });
     if ([...$('na-branch').options].some((o) => o.value === curNa)) $('na-branch').value = curNa;
-    const curRole = $('na-role').value || 'user';
-    $('na-role').innerHTML = roleOptions(null); // 권역 매니저: 일반 사용자·슈퍼바이저만
-    $('na-role').value = [...$('na-role').options].some((o) => o.value === curRole) ? curRole : 'user';
+    const curRole = $('na-role').value || WORKER_ROLES[0];
+    $('na-role').innerHTML = roleOptions(null); // 권역 매니저: 일반 사용자(환급요원·점포관리요원)·슈퍼바이저만
+    $('na-role').value = [...$('na-role').options].some((o) => o.value === curRole) ? curRole : WORKER_ROLES[0];
     updateNaMb();
     const statusKnown = authStatus.size > 0;
     // 삭제(퇴사) 처리된 직원은 [퇴사자 관리]에서 따로 관리
@@ -2874,6 +2899,9 @@
         <td>${sessionInfo(s.id)}</td>
         <td class="edited">${last}</td>
         <td><select data-field="role" ${self ? 'disabled title="본인의 권한은 바꿀 수 없습니다"' : dis}>${roleOptions(roleOf(s))}</select>${mbInfo}</td>
+        ${MGR_DIRECT_MODE && MGR_DIRECT_MODE !== 'position' ? `<td>${!isWorker(s) || roleOf(s) === 'supervisor' ? '<span class="muted small">-</span>'
+          : MGR_DIRECT_MODE === 'staff' ? `<select data-field="mgr_direct" ${dis}><option value="">슈퍼바이저</option><option value="1" ${s.mgr_direct ? 'selected' : ''}>매니저 직접</option></select>`
+          : `<span class="dir-toggle${isDirect(s) ? ' on' : ''}">${isDirect(s) ? '매니저 직접' : '슈퍼바이저'}</span>`}</td>` : ''}
         <td class="actions">
           ${locked ? '<span class="muted small">총괄 매니저만 수정</span>' : `
           <button class="btn small" data-save>저장</button>
@@ -2881,7 +2909,7 @@
           ${self || active ? '' : '<button class="btn small" data-toggle="on">다시 사용</button>'}
           ${self ? '' : '<button class="btn small danger-outline" data-retire>퇴사 처리</button>'}`}
         </td>
-        ${mSum(`<b>${esc(s.name)}</b><span class="ms-sub">${esc(branchName(s.branch_id))}</span>`, `${esc(roleTxt)} · ${esc(loginIdOf(s.email))}`, stTxt)}
+        ${mSum(`<b>${esc(s.name)}</b><span class="ms-sub">${esc(branchName(s.branch_id))}</span>`, `${esc(roleTxt)}${isDirect(s) && !POS ? ' · 매니저 직접' : ''} ·${esc(loginIdOf(s.email))}`, stTxt)}
       </tr>`;
     }).join('') || `<tr><td colspan="${FEATURE_JOB_GROUPS ? 11 : 10}" class="empty">${q ? `"${esc(q)}"에 해당하는 직원이 없습니다.` : '직원이 없습니다.'}</td></tr>`;
     renderJobGroups();
@@ -3009,6 +3037,7 @@
         branch_id: $('na-branch').value || null,
         hire_date: $('na-hire').value || null,
         ...(FEATURE_JOB_GROUPS ? { job_group_id: $('na-job').value || null } : {}),
+        ...(MGR_DIRECT_MODE === 'staff' ? { mgr_direct: !!$('na-direct').value && !flags.is_admin && !flags.is_region_manager && !flags.is_branch_manager } : {}),
         ...flags,
       });
       // 권역 매니저: 고른 담당 점포 저장
@@ -3073,7 +3102,8 @@
     return xlsxLoading;
   }
 
-  const ROLE_WORDS = { '': 'user', 일반: 'user', '일반 사용자': 'user', 일반사용자: 'user', 사용자: 'user', 직원: 'user', user: 'user',
+  const ROLE_WORDS = { ...(POS ? { 환급요원: 'refund', 환급: 'refund', 점포관리요원: 'store', '점포 관리 요원': 'store', 점포관리: 'store' } // 포지션 방식: 권한 필수
+    : { '': 'user', 일반: 'user', '일반 사용자': 'user', 일반사용자: 'user', 사용자: 'user', 직원: 'user', user: 'user' }),
     슈퍼바이저: 'supervisor', supervisor: 'supervisor', 매니저: 'manager', manager: 'manager', '총괄 매니저': 'manager', 총괄매니저: 'manager', 총괄: 'manager',
     '권역 매니저': 'region', 권역매니저: 'region', 권역: 'region', region: 'region' };
   const roleLabel = (r) => (ROLES.find(([v]) => v === r) || [, '?'])[1];
@@ -3087,7 +3117,9 @@
       ['점포', '선택', '칸의 ▼ 목록에서 고릅니다 (아래 [사용 중인 점포]와 같음). 비우면 점포 미지정', branches.find((b) => b.is_active)?.name || '본사'],
       ['입사일', '선택', '2024-01-02 형식 (2024.1.2, 24-1-2도 가능). 근태표 엑셀에 표시됩니다', '2024-01-02'],
       ...(FEATURE_JOB_GROUPS ? [['분류', '선택', '아래 [분류 목록] 이름을 그대로 적습니다 (직원 관리 → 직원 분류에서 만든 이름). 비우면 미지정', jobGroups[0]?.name || '판매']] : []),
-      ['권한', '선택', isHQ() ? '일반 사용자 / 슈퍼바이저 / 권역 매니저 / 총괄 매니저 중 하나. 비우면 일반 사용자. 슈퍼바이저는 점포 필수. 권역 매니저의 담당 점포는 등록 후 직원 목록에서 지정'
+      POS ? ['권한', '필수', isHQ() ? '칸의 ▼ 목록에서 고릅니다 (환급요원 / 점포관리요원 / 슈퍼바이저 / 권역 매니저 / 총괄 매니저). 슈퍼바이저에게는 환급요원만 보이고, 점포관리요원은 권역·총괄 매니저가 관리합니다. 슈퍼바이저는 점포 필수. 권역 매니저의 담당 점포는 등록 후 직원 목록에서 지정'
+        : '칸의 ▼ 목록에서 고릅니다 (환급요원 / 점포관리요원 / 슈퍼바이저). 점포는 담당 점포 중에서 필수', '환급요원']
+      : ['권한', '선택', isHQ() ? '일반 사용자 / 슈퍼바이저 / 권역 매니저 / 총괄 매니저 중 하나. 비우면 일반 사용자. 슈퍼바이저는 점포 필수. 권역 매니저의 담당 점포는 등록 후 직원 목록에서 지정'
         : '일반 사용자 / 슈퍼바이저 중 하나. 비우면 일반 사용자. 점포는 담당 점포 중에서 필수', '일반 사용자'],
       ['초기 비밀번호', '필수', '8자 이상. 직원이 처음 로그인할 때 쓰는 비밀번호', ''],
       [],
@@ -3097,7 +3129,7 @@
     ];
     // 권한 칸은 엑셀 드롭다운으로 고름 (2026-12-04 사용자), 목록 밖 값은 막음
     const roleCol = colName(BULK_HEAD.indexOf('권한'));
-    const roles = isHQ() ? ['일반 사용자', '슈퍼바이저', '권역 매니저', '총괄 매니저'] : ['일반 사용자', '슈퍼바이저'];
+    const roles = ROLES.filter(([v]) => isHQ() || WORKER_ROLES.includes(v) || v === 'supervisor').map(([, l]) => l);
     // 점포 칸도 드롭다운 (2026-12-04 사용자): 점포가 많으면 글자 수 제한이 있어 시트 '점포 목록'을 참조
     const storeCol = colName(BULK_HEAD.indexOf('점포'));
     const stores = scopeBranches().filter((b) => b.is_active);
@@ -3254,7 +3286,7 @@
       r.hire = parseHireDate(r.hireText);
       if (r.hire === null) e.push(`입사일 "${r.hireText}" 형식 오류 (예: 2024-01-02)`);
       r.role = ROLE_WORDS[r.roleText.replace(/\s+/g, ' ')] || ROLE_WORDS[r.roleText.toLowerCase()];
-      if (!r.role) e.push(`권한 "${r.roleText}"을(를) 알 수 없음`);
+      if (!r.role) e.push(r.roleText ? `권한 "${r.roleText}"을(를) 알 수 없음` : '권한 필수');
       else if (r.role === 'supervisor' && !r.branchId) e.push('슈퍼바이저는 점포 필수');
       else if (!isHQ() && (r.role === 'manager' || r.role === 'region')) e.push('매니저 권한은 총괄 매니저만 지정');
       // 초기 비밀번호는 올리는 사람이 직접 입력 (자동 생성 없음, 2026-12-04 사용자)
@@ -3635,6 +3667,8 @@
     const update = { name, branch_id: bv ? Number(bv) : null, hire_date: tr.querySelector('[data-field="hire_date"]').value || null };
     const jf = tr.querySelector('[data-field="job_group_id"]'); // 매니저 계정은 분류 칸 없음
     if (FEATURE_JOB_GROUPS && jf) update.job_group_id = jf.value ? Number(jf.value) : null;
+    const df = tr.querySelector('[data-field="mgr_direct"]');
+    if (MGR_DIRECT_MODE === 'staff' && df) update.mgr_direct = !!df.value;
     if (tr.dataset.id !== me.id) {
       Object.assign(update, roleFlags(tr.querySelector('[data-field="role"]').value));
       if (update.is_branch_manager && !update.branch_id) return uiAlert('슈퍼바이저는 소속 점포가 있어야 합니다. 소속 점포를 먼저 선택하세요.');

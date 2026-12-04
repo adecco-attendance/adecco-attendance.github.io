@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="style.css">
   <!-- 화면 디자인 (2026-11-23, 시안 D): 글꼴 Pretendard + 사이드바 레이아웃. 되돌리려면 아래 두 줄과 design.js 줄을 지우면 됨 -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="design.css?v=20261203u">
+  <link rel="stylesheet" href="design.css?v=20261204j">
 </head>
 <body>
   <div id="config-warning" class="banner" hidden>
@@ -501,10 +501,12 @@
           <label>점포 <select id="na-branch"></select></label>
           <label class="feat-job">분류 <select id="na-job"><option value="">(미지정)</option></select></label>
           <label>입사일 <input id="na-hire" type="date"></label>
+          <label class="feat-direct-staff">관리 담당 <select id="na-direct"><option value="">슈퍼바이저</option><option value="1">매니저 직접</option></select></label>
           <label>초기 비밀번호 <input id="na-pw" type="text" required minlength="8" placeholder="8자 이상" autocomplete="off"></label>
           <label>권한
             <select id="na-role">
-              <option value="user">일반 사용자</option>
+              <option value="refund">환급요원</option>
+              <option value="store">점포관리요원</option>
               <option value="supervisor">슈퍼바이저</option>
               <option value="region">권역 매니저</option>
               <option value="manager">총괄 매니저</option>
@@ -598,7 +600,7 @@
         </div>
         <div class="table-wrap">
           <table class="stack">
-            <thead><tr><th><input type="checkbox" id="s-check-all" title="보이는 직원 모두 선택"></th><th>이름</th><th>소속 점포</th><th class="feat-job">분류</th><th>입사일</th><th>아이디</th><th>상태</th><th>접속</th><th>최근 로그인</th><th>권한</th><th>관리</th></tr></thead>
+            <thead><tr><th><input type="checkbox" id="s-check-all" title="보이는 직원 모두 선택"></th><th>이름</th><th>소속 점포</th><th class="feat-job">분류</th><th>입사일</th><th>아이디</th><th>상태</th><th>접속</th><th>최근 로그인</th><th>권한</th><th class="feat-direct">관리 담당</th><th>관리</th></tr></thead>
             <tbody id="staff-list"></tbody>
           </table>
         </div>
@@ -914,7 +916,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js?v=20261202b"></script>
-  <script src="app.js?v=20261204g"></script>
+  <script src="app.js?v=20261204j"></script>
   <script src="design.js?v=20261203r"></script>
 </body>
 </html>
