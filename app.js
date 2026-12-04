@@ -4499,7 +4499,7 @@
     }));
     if (lines.length === 1 && !blankOk) return uiAlert('직원이 없습니다.');
     const types = [['근무 형태', '시작', '끝'], ...shiftTypes.map((t) => [t.name, t.is_off ? '휴무' : tmLabel(t.start_time), t.is_off ? '' : tmLabel(t.end_time)]), [], ['칸에는 근무 형태 이름을 적습니다. 시간이 다르면 "오픈 08:30-15:00"처럼 적고, 비우면 일정이 없습니다.']];
-    const tag = order.length === 1 ? order[0].name : `${order.length}개점포`;
+    const tag = order.length === 1 ? order[0].name : order.length ? `${order.length}개점포` : '양식';
     downloadXlsx(`근무일정_${ym}_${tag}.xlsx`, lines, { sheetName: '근무 일정', textCols: [2], sheets: [{ name: '근무 형태', lines: types }] });
   }
 
@@ -4514,9 +4514,8 @@
     if ([...$('su-branch').options].some((o) => o.value === cur)) $('su-branch').value = cur;
   }
   $('su-template').addEventListener('click', () => {
-    const v = $('su-branch').value;
-    const all = scopeBranches().filter((b) => b.is_active);
-    schTemplate($('su-month').value || ymd(new Date()).slice(0, 7), v === 'all' ? all.map((b) => b.id) : [Number(v)], false);
+    // 일괄 등록 양식은 점포가 있든 없든 항상 같은 빈 양식(칸 제목 + 근무 형태 시트) (2026-12-04 사용자)
+    schTemplate($('su-month').value || ymd(new Date()).slice(0, 7), [], true);
   });
   // 날짜 제목 → 'YYYY-MM-DD' (12/1(화), 12.1, 2026-12-01 모두 됨)
   function suDateOf(h, baseYm) {
