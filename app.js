@@ -1617,6 +1617,11 @@
     $('sp-branch').innerHTML = '<option value="">점포 선택</option>' + branches.filter((b) => b.is_active && String(b.id) !== $('sp-from').value).map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
     $('sp-branch').value = [...$('sp-branch').options].some((o) => o.value === curB) ? curB : '';
     if (!$('sp-start').value) { $('sp-start').value = today; $('sp-end').value = today; }
+    // 근무 형태 (2026-12-04 사용자 미리보기): 고르면 지원 기간 일정도 같이 넣음. '그대로'면 일정은 근무표에서 따로
+    const curS = $('sp-shift').value;
+    $('sp-shift').innerHTML = '<option value="">일정 그대로</option>' + shiftTypes.filter((t) => !t.is_off).map((t) => `<option value="${t.id}">${esc(t.name)} ${tmLabel(t.start_time)}–${tmLabel(t.end_time)}</option>`).join('');
+    $('sp-shift').value = [...$('sp-shift').options].some((o) => o.value === curS) ? curS : '';
+    if (!shiftTypes.length) loadShiftTypes().then(() => { if (shiftTypes.length) renderSupports(); });
     renderSpPeople();
     const since = shiftDate(today, -7);
     const rows = supports.filter((s) => s.end_date >= since);
@@ -1665,7 +1670,16 @@
     btn.disabled = false;
     if (error) return spMsg(errMsg(error), 'err');
     const names = ids.map((id) => staff.find((s) => s.id === id)?.name || '');
-    spMsg(`${names.length === 1 ? `${names[0]}님을` : `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` 외 ${names.length - 3}명` : ''} (${names.length}명)을`} ${branchName(to)}에 ${st === en ? dateLabel(st) : `${dateLabel(st)}~${dateLabel(en)}`} 지원 근무로 등록했습니다.`, 'ok');
+    // 근무 형태를 골랐으면 지원 기간 매일 일정도 넣음 (기존 일정은 덮어씀)
+    const t = shiftTypes.find((x) => String(x.id) === $('sp-shift').value);
+    let schNote = '';
+    if (t) {
+      const items = [];
+      for (let d = st; d <= en; d = shiftDate(d, 1)) ids.forEach((uid) => items.push(schItem(uid, d, t)));
+      try { const r = await schSave(items); schNote = r.errors.length ? ` 근무 일정은 ${r.errors.length}칸 저장하지 못했습니다(${r.errors[0].error}).` : ` 근무 일정도 '${t.name}'(으)로 넣었습니다.`; }
+      catch (err) { schNote = ` 근무 일정은 저장하지 못했습니다(${errMsg(err)}).`; }
+    }
+    spMsg(`${names.length === 1 ? `${names[0]}님을` : `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` 외 ${names.length - 3}명` : ''} (${names.length}명)을`} ${branchName(to)}에 ${st === en ? dateLabel(st) : `${dateLabel(st)}~${dateLabel(en)}`} 지원 근무로 등록했습니다.${schNote}`, schNote.includes('못했') ? 'err' : 'ok');
     spPicked.clear();
     $('sp-note').value = '';
     await loadSupports();
@@ -4294,6 +4308,16 @@
   const schBranches = () => (schCanEdit() ? scopeBranches().filter((b) => b.is_active) : branches.filter((b) => b.id === me.branch_id));
   const schPeople = (ids) => staff.filter((s) => !s.deleted_at && isWorker(s) && ids.includes(s.branch_id) && isActive(s.id))
     .sort((a, b) => (b.is_branch_manager - a.is_branch_manager) || a.name.localeCompare(b.name, 'ko'));
+  // 이 점포로 지원 오는 사람 (보는 날짜 중 하루라도). { p: {id, name}, from: 원소속 점포 이름 }
+  function schGuests(bid, days) {
+    const seen = new Map();
+    supports.filter((s) => s.to_branch_id === bid && days.some((d) => s.start_date <= d && d <= s.end_date)).forEach((s) => {
+      if (seen.has(s.user_id)) return;
+      const p = staff.find((x) => x.id === s.user_id) || { id: s.user_id, name: s.person?.name || '' };
+      seen.set(s.user_id, { p, from: s.from_branch?.name || branchName(p.branch_id) || '' });
+    });
+    return [...seen.values()].sort((a, b) => a.p.name.localeCompare(b.p.name, 'ko'));
+  }
   async function schOpen() {
     document.querySelectorAll('#sub-schedule .sch-mgr').forEach((el) => { el.hidden = !schCanEdit(); });
     if (!schWeek) { schWeek = mondayOf(ymd(new Date())); schDayI = wdIdx(ymd(new Date())); }
@@ -4343,24 +4367,37 @@
     const kp = { plan: 0, ok: 0, late: 0, early: 0, abs: 0 };
     const perDay = days.map(() => 0);
     let body = '';
+    // 칸 하나 그리기. away = 다른 점포로 지원 간 날(원래 점포 표, 흐리게), na = 지원 인력 줄의 지원 아닌 날(빈 회색 칸)
+    const cellHtml = (p, d, i, mode) => {
+      const s = schData.get(`${p.id}|${d}`);
+      if (mode === 'na') return '<td><div class="scell sna"></div></td>';
+      const sup = supportOn(p.id, d);
+      const away = mode === 'home' && sup;
+      const st = !away && edit ? schStatus(s, schAtt.get(`${p.id}|${d}`), d) : null;
+      if (!away) { if (s && !s.is_off) { perDay[i] += 1; kp.plan += 1; } if (st) kp[st.k] += 1; }
+      return `<td><div class="scell ${schCls(s)}${away ? ' saway' : ''}${edit ? ' ed' : ''}" data-u="${p.id}" data-d="${d}">${s ? `<b>${esc(s.shift_name)}</b><span>${schTime(s)}</span>` : ''}${away ? `<small class="ssup">→ ${esc(sup.to_branch?.name || '')} 지원</small>` : ''}${st ? `<i class="sst ${st.k}">${st.t}</i>` : ''}</div></td>`;
+    };
+    const weekHours = (p, inDay) => days.reduce((a, d) => a + (inDay(d) ? schHours(schData.get(`${p.id}|${d}`)) : 0), 0);
+    const whoHtml = (p, sub, wk) => { const h = Math.round(wk / 360000) / 10;
+      return `<td class="who"><button type="button" class="swho" ${edit && staff.some((x) => x.id === p.id) ? `data-mu="${p.id}"` : 'disabled'}><b>${esc(p.name)}</b><small>${sub}</small></button>${wk ? `<span class="shrs${h > 52 ? ' warn' : ''}">주 ${h}시간${h > 52 ? ' ⚠' : ''}</span>` : ''}</td>`; };
     show.forEach((b) => {
       const ppl = schPeople([b.id]);
-      if (show.length > 1) body += `<tr class="grp"><td colspan="8">${esc(b.name)}<span>${ppl.length}명</span></td></tr>`;
-      if (!ppl.length) body += `<tr><td colspan="8" class="empty">직원이 없습니다.</td></tr>`;
+      const guests = schGuests(b.id, days);
+      if (show.length > 1) body += `<tr class="grp"><td colspan="8">${esc(b.name)}<span>${ppl.length}명${guests.length ? ` · 지원 ${guests.length}명` : ''}</span></td></tr>`;
+      if (!ppl.length && !guests.length) body += `<tr><td colspan="8" class="empty">직원이 없습니다.</td></tr>`;
       ppl.forEach((p) => {
-        let wk = 0;
-        const cells = days.map((d, i) => {
-          const s = schData.get(`${p.id}|${d}`);
-          wk += schHours(s);
-          if (s && !s.is_off) { perDay[i] += 1; kp.plan += 1; }
-          const st = edit ? schStatus(s, schAtt.get(`${p.id}|${d}`), d) : null;
-          if (st) kp[st.k] += 1;
-          const sup = supportOn(p.id, d);
-          return `<td><div class="scell ${schCls(s)}${edit ? ' ed' : ''}" data-u="${p.id}" data-d="${d}">${s ? `<b>${esc(s.shift_name)}</b><span>${schTime(s)}</span>` : ''}${sup ? `<small class="ssup">지원 · ${esc(sup.to_branch?.name || '')}</small>` : ''}${st ? `<i class="sst ${st.k}">${st.t}</i>` : ''}</div></td>`;
-        }).join('');
-        const h = Math.round(wk / 360000) / 10;
-        body += `<tr><td class="who"><button type="button" class="swho" ${edit ? `data-mu="${p.id}"` : 'disabled'}><b>${esc(p.name)}</b><small>${p.is_branch_manager ? '슈퍼바이저' : ''}</small></button>${wk ? `<span class="shrs${h > 52 ? ' warn' : ''}">주 ${h}시간${h > 52 ? ' ⚠' : ''}</span>` : ''}</td>${cells}</tr>`;
+        const cells = days.map((d, i) => cellHtml(p, d, i, 'home')).join('');
+        body += `<tr>${whoHtml(p, p.is_branch_manager ? '슈퍼바이저' : '', weekHours(p, () => true))}${cells}</tr>`;
       });
+      // 다른 점포에서 지원 오는 사람 (2026-12-04 사용자): 지원 날만 일정, 나머지 날은 빈 회색 칸
+      if (guests.length) {
+        body += `<tr class="grp sgst"><td colspan="8">근무 지원<span>${guests.length}명</span></td></tr>`;
+        guests.forEach((g) => {
+          const isIn = (d) => supportOn(g.p.id, d)?.to_branch_id === b.id;
+          const cells = days.map((d, i) => cellHtml(g.p, d, i, isIn(d) ? 'guest' : 'na')).join('');
+          body += `<tr class="sgst-row">${whoHtml(g.p, `${esc(g.from)} 소속`, weekHours(g.p, isIn))}${cells}</tr>`;
+        });
+      }
     });
     body += `<tr class="sum"><td class="who">근무 인원</td>${perDay.map((n) => `<td>${n}명</td>`).join('')}</tr>`;
     $('sch-grid').innerHTML = head + `<tbody>${body}</tbody>`;
@@ -4371,14 +4408,17 @@
     // 휴대폰: 하루씩 보기
     const d = days[schDayI];
     let list = '';
+    const dayRow = (p, sub, away) => {
+      const s = schData.get(`${p.id}|${d}`);
+      const st = !away && edit ? schStatus(s, schAtt.get(`${p.id}|${d}`), d) : null;
+      return `<div class="sday-row"><span class="sday-k">${s ? esc(s.shift_name) : ''}</span><div class="scell ${schCls(s)}${away ? ' saway' : ''}${edit ? ' ed' : ''}" data-u="${p.id}" data-d="${d}"><b>${esc(p.name)}${sub ? `<small class="ssub">${sub}</small>` : ''}</b><span>${away ? `→ ${esc(away.to_branch?.name || '')} 지원` : schTime(s) || (s ? '' : '일정 없음')}</span></div>${st ? `<i class="sst ${st.k}">${st.t}</i>` : ''}</div>`;
+    };
     show.forEach((b) => {
       const ppl = schPeople([b.id]);
       if (show.length > 1) list += `<p class="sday-grp">${esc(b.name)}</p>`;
-      ppl.forEach((p) => {
-        const s = schData.get(`${p.id}|${d}`);
-        const st = edit ? schStatus(s, schAtt.get(`${p.id}|${d}`), d) : null;
-        list += `<div class="sday-row"><span class="sday-k">${s ? esc(s.shift_name) : ''}</span><div class="scell ${schCls(s)}${edit ? ' ed' : ''}" data-u="${p.id}" data-d="${d}"><b>${esc(p.name)}</b><span>${schTime(s) || (s ? '' : '일정 없음')}</span></div>${st ? `<i class="sst ${st.k}">${st.t}</i>` : ''}</div>`;
-      });
+      ppl.forEach((p) => { list += dayRow(p, '', supportOn(p.id, d)); });
+      const guests = schGuests(b.id, [d]);
+      if (guests.length) { list += '<p class="sday-grp sgst">근무 지원</p>'; guests.forEach((g) => { list += dayRow(g.p, `${esc(g.from)} 소속`, null); }); }
     });
     $('sch-day').innerHTML = `<div class="sday-nav"><button type="button" class="sch-nav" data-dn="-1">‹</button><b>${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일 (${WD7[schDayI]})</b><button type="button" class="sch-nav" data-dn="1">›</button></div>${list || '<p class="empty">직원이 없습니다.</p>'}`;
   }

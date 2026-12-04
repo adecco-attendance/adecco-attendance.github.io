@@ -215,3 +215,214 @@
   const init = () => { setup(); setupLogin(); setupShopl(); setupTopNav(); setupSubToggle(); };
   if (document.readyState !== 'loading') init(); else document.addEventListener('DOMContentLoaded', init);
 })();
+
+// ---- 날짜·시간·월 선택 창 (2026-12-04 사용자: 브라우저 기본 선택 창 대신 테마에 맞춘 창) ----
+// input[type=date|time|month|datetime-local]을 누르면 기본 창 대신 이 창을 띄우고, 고른 값을 input에 넣은 뒤 input·change 이벤트를 보냄 (app.js 그대로)
+(() => {
+  const TYPES = ['date', 'time', 'month', 'datetime-local'];
+  const pad = (n) => String(n).padStart(2, '0');
+  const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const WD = ['일', '월', '화', '수', '목', '금', '토'];
+  let box; let back; let cur = null;
+  const isSheet = () => window.innerWidth <= 600;
+  const target = (el) => (el && el.tagName === 'INPUT' && TYPES.includes(el.type) && !el.disabled && !el.readOnly ? el : null);
+
+  function build() {
+    box = document.createElement('div'); box.className = 'dpk'; box.hidden = true;
+    back = document.createElement('div'); back.className = 'dpk-back'; back.hidden = true;
+    back.addEventListener('pointerdown', (e) => { e.preventDefault(); close(); });
+    box.addEventListener('pointerdown', (e) => { if (!e.target.closest('.dpk-col')) e.preventDefault(); });
+    box.addEventListener('click', onClick);
+  }
+  function open(inp) {
+    if (!box) build();
+    const type = inp.type; const v = inp.value || '';
+    let date = ''; let h = null; let mi = null;
+    if (type === 'date') date = v;
+    else if (type === 'month') date = v ? `${v}-01` : '';
+    else if (type === 'time') { if (v) [h, mi] = v.slice(0, 5).split(':').map(Number); }
+    else if (v) { date = v.slice(0, 10); [h, mi] = v.slice(11, 16).split(':').map(Number); }
+    let base = date || todayStr();
+    const mn = (inp.min || '').slice(0, 10); const mx = (inp.max || '').slice(0, 10);
+    if (!date && type !== 'month') { if (mn && base < mn) base = mn; if (mx && base > mx) base = mx; }
+    cur = { inp, type, y: +base.slice(0, 4), m: +base.slice(5, 7), date, h, mi };
+    const host = inp.closest('dialog[open]') || document.body;
+    host.append(back, box);
+    box.hidden = false; back.hidden = false;
+    render(); place();
+    box.querySelectorAll('.dpk-col .sel').forEach((el) => { el.parentNode.scrollTop = el.offsetTop - el.parentNode.clientHeight / 2 + el.offsetHeight / 2; });
+  }
+  function close() { if (!box) return; box.hidden = true; back.hidden = true; cur = null; }
+  function commit(val) {
+    const inp = cur.inp; close();
+    inp.value = val;
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  const okDay = (ds) => { const mn = (cur.inp.min || '').slice(0, 10); const mx = (cur.inp.max || '').slice(0, 10); return !(mn && ds < mn) && !(mx && ds > mx); };
+  const okMonth = (ym) => { const mn = (cur.inp.min || '').slice(0, 7); const mx = (cur.inp.max || '').slice(0, 7); return !(mn && ym < mn) && !(mx && ym > mx); };
+  function calHtml() {
+    const { y, m } = cur; const first = new Date(y, m - 1, 1).getDay(); const days = new Date(y, m, 0).getDate();
+    const t = todayStr(); let cells = '';
+    for (let i = 0; i < first; i++) cells += '<span></span>';
+    for (let d = 1; d <= days; d++) {
+      const ds = `${y}-${pad(m)}-${pad(d)}`; const wd = (first + d - 1) % 7;
+      cells += `<button type="button" data-day="${ds}" class="${ds === t ? 'today' : ''}${ds === cur.date ? ' sel' : ''}${wd === 0 ? ' sun' : ''}" ${okDay(ds) ? '' : 'disabled'}>${d}</button>`;
+    }
+    return `<div class="dpk-cal"><div class="dpk-head"><button type="button" class="dpk-nav" data-nav="-1" aria-label="이전 달">‹</button><b>${y}년 ${m}월</b><button type="button" class="dpk-nav" data-nav="1" aria-label="다음 달">›</button></div>
+      <div class="dpk-wd">${WD.map((w, i) => `<span class="${i === 0 ? 'sun' : ''}">${w}</span>`).join('')}</div><div class="dpk-days">${cells}</div></div>`;
+  }
+  function monHtml() {
+    const { y } = cur; const sel = cur.date.slice(0, 7); const t = todayStr().slice(0, 7);
+    return `<div class="dpk-cal"><div class="dpk-head"><button type="button" class="dpk-nav" data-ynav="-1" aria-label="이전 해">‹</button><b>${y}년</b><button type="button" class="dpk-nav" data-ynav="1" aria-label="다음 해">›</button></div>
+      <div class="dpk-months">${[...Array(12)].map((_, i) => { const ym = `${y}-${pad(i + 1)}`; return `<button type="button" data-mon="${ym}" class="${ym === t ? 'today' : ''}${ym === sel ? ' sel' : ''}" ${okMonth(ym) ? '' : 'disabled'}>${i + 1}월</button>`; }).join('')}</div></div>`;
+  }
+  function timeHtml() {
+    const col = (n, key, val) => `<div class="dpk-col">${[...Array(n)].map((_, i) => `<button type="button" data-${key}="${i}" class="${i === val ? 'sel' : ''}">${pad(i)}</button>`).join('')}</div>`;
+    return `<div class="dpk-time"><div class="dpk-thead"><span>시</span><span>분</span></div><div class="dpk-cols">${col(24, 'h', cur.h)}${col(60, 'mi', cur.mi)}</div></div>`;
+  }
+  function render() {
+    const { type, inp } = cur;
+    const hasTime = type === 'time' || type === 'datetime-local';
+    const body = type === 'month' ? monHtml() : type === 'time' ? timeHtml() : type === 'date' ? calHtml() : calHtml() + timeHtml();
+    const nowLbl = type === 'time' ? '지금' : type === 'month' ? '이번 달' : '오늘';
+    box.className = `dpk${type === 'datetime-local' ? ' dt' : ''}${type === 'time' ? ' tm' : ''}${isSheet() ? ' sheet' : ''}`;
+    back.className = `dpk-back${isSheet() ? ' sheet' : ''}`;
+    box.innerHTML = `${isSheet() ? '<i class="dpk-grip"></i>' : ''}<div class="dpk-body">${body}</div>
+      <div class="dpk-foot"><button type="button" class="dpk-b" data-act="now">${nowLbl}</button>${inp.required ? '' : '<button type="button" class="dpk-b" data-act="clear">지우기</button>'}<span></span>${hasTime ? '<button type="button" class="dpk-b ok" data-act="ok">확인</button>' : '<button type="button" class="dpk-b" data-act="close">닫기</button>'}</div>`;
+  }
+  function place() {
+    if (!cur) return;
+    if (isSheet()) { box.style.left = box.style.top = ''; return; }
+    const r = cur.inp.getBoundingClientRect(); const w = box.offsetWidth; const h = box.offsetHeight;
+    let left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+    let top = r.bottom + 6; if (top + h > window.innerHeight - 8 && r.top - h - 6 > 8) top = r.top - h - 6;
+    box.style.left = `${left}px`; box.style.top = `${Math.max(8, top)}px`;
+  }
+  function onClick(e) {
+    const b = e.target.closest('button'); if (!b || b.disabled || !cur) return;
+    const { type } = cur; const d = b.dataset;
+    if (d.nav) { cur.m += Number(d.nav); if (cur.m < 1) { cur.m = 12; cur.y -= 1; } if (cur.m > 12) { cur.m = 1; cur.y += 1; } return keep(); }
+    if (d.ynav) { cur.y += Number(d.ynav); return keep(); }
+    if (d.mon) return commit(d.mon);
+    if (d.day) { if (type === 'date') return commit(d.day); cur.date = d.day; return keep(); }
+    if (d.h !== undefined) { cur.h = Number(d.h); if (cur.mi === null) cur.mi = 0; return mark(b); }
+    if (d.mi !== undefined) { cur.mi = Number(d.mi); if (cur.h === null) cur.h = new Date().getHours(); return mark(b); }
+    if (d.act === 'close') return close();
+    if (d.act === 'clear') return commit('');
+    if (d.act === 'now') {
+      const n = new Date(); const t = todayStr();
+      if (type === 'date') return commit(t);
+      if (type === 'month') return commit(t.slice(0, 7));
+      cur.h = n.getHours(); cur.mi = n.getMinutes(); if (type === 'datetime-local') { cur.date = t; cur.y = +t.slice(0, 4); cur.m = +t.slice(5, 7); }
+      return keep(true);
+    }
+    if (d.act === 'ok') {
+      if (cur.h === null) cur.h = 0; if (cur.mi === null) cur.mi = 0;
+      const hm = `${pad(cur.h)}:${pad(cur.mi)}`;
+      if (type === 'time') return commit(hm);
+      if (!cur.date) { box.querySelector('.dpk-days')?.classList.add('need'); return; }
+      return commit(`${cur.date}T${hm}`);
+    }
+  }
+  function mark(b) { b.parentNode.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); }
+  function keep(scroll) {
+    const tops = [...box.querySelectorAll('.dpk-col')].map((c) => c.scrollTop);
+    render(); place();
+    box.querySelectorAll('.dpk-col').forEach((c, i) => { if (scroll) { const s = c.querySelector('.sel'); if (s) c.scrollTop = s.offsetTop - c.clientHeight / 2 + s.offsetHeight / 2; } else c.scrollTop = tops[i] || 0; });
+  }
+  // 기본 선택 창이 뜨지 않게 누르기를 가로챔
+  // 마우스는 누르는 순간, 손가락은 떼는 순간(화면을 밀면 열지 않음)
+  let tStart = null;
+  document.addEventListener('pointerdown', (e) => { const inp = target(e.target); if (!inp || e.pointerType === 'touch') return; e.preventDefault(); if (!cur || cur.inp !== inp) open(inp); }, true);
+  document.addEventListener('touchstart', (e) => { const p = e.touches[0]; tStart = target(e.target) ? { x: p.clientX, y: p.clientY } : null; }, { capture: true, passive: true });
+  document.addEventListener('touchend', (e) => {
+    const inp = target(e.target); if (!inp || !tStart) return;
+    const p = e.changedTouches[0]; if (Math.abs(p.clientX - tStart.x) > 10 || Math.abs(p.clientY - tStart.y) > 10) return;
+    e.preventDefault(); if (!cur || cur.inp !== inp) open(inp);
+  }, { capture: true, passive: false });
+  document.addEventListener('click', (e) => { if (target(e.target)) e.preventDefault(); }, true);
+  document.addEventListener('keydown', (e) => {
+    if (cur && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+    const inp = target(e.target); if (inp && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(inp); }
+  }, true);
+  window.addEventListener('resize', () => { if (cur) { render(); place(); } });
+  document.addEventListener('scroll', (e) => { if (cur && !box.contains(e.target)) place(); }, true);
+  document.addEventListener('close', (e) => { if (box && e.target.contains?.(box)) close(); }, true); // 팝업 창이 닫히면 같이 닫음
+})();
+
+// ---- 드롭다운(select) 목록 창 (2026-12-04 사용자: 기본 목록 대신 테마에 맞춘 창) ----
+// select를 누르면 기본 목록 대신 이 창을 띄우고, 고르면 select 값을 바꾼 뒤 input·change 이벤트를 보냄 (app.js 그대로)
+(() => {
+  let box; let back; let cur = null;
+  const isSheet = () => window.innerWidth <= 600;
+  const target = (el) => { const s = el && el.closest ? el.closest('select') : null; return s && !s.disabled && !s.multiple && !(s.size > 1) ? s : null; };
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const labelOf = (sel) => { const l = sel.closest('label'); if (!l) return sel.getAttribute('aria-label') || ''; const c = l.cloneNode(true); c.querySelectorAll('select, input, button, span, div').forEach((x) => x.remove()); return c.textContent.trim(); };
+  function build() {
+    box = document.createElement('div'); box.className = 'dsel'; box.hidden = true;
+    back = document.createElement('div'); back.className = 'dpk-back'; back.hidden = true;
+    back.addEventListener('pointerdown', (e) => { e.preventDefault(); close(); });
+    box.addEventListener('pointerdown', (e) => { if (!e.target.closest('.dsel-list')) e.preventDefault(); });
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-i]'); if (!b || b.disabled || !cur) return;
+      const sel = cur.sel; const i = Number(b.dataset.i); close();
+      if (sel.selectedIndex === i) return;
+      sel.selectedIndex = i;
+      sel.dispatchEvent(new Event('input', { bubbles: true }));
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+  function open(sel) {
+    if (!box) build();
+    cur = { sel, act: sel.selectedIndex };
+    (sel.closest('dialog[open]') || document.body).append(back, box);
+    render(); box.hidden = false; back.hidden = false; place();
+    const s = box.querySelector('.sel'); const list = box.querySelector('.dsel-list');
+    if (s) list.scrollTop = s.offsetTop - list.clientHeight / 2 + s.offsetHeight / 2;
+  }
+  function close() { if (!box) return; box.hidden = true; back.hidden = true; cur = null; }
+  function render() {
+    const { sel } = cur; const sheet = isSheet(); const title = labelOf(sel);
+    box.className = `dsel${sheet ? ' sheet' : ''}`; back.className = `dpk-back${sheet ? ' sheet' : ''}`;
+    const items = [...sel.options].map((o, i) => (o.hidden ? '' : `<button type="button" data-i="${i}" class="${i === sel.selectedIndex ? 'sel' : ''}${i === cur.act ? ' act' : ''}" ${o.disabled ? 'disabled' : ''}><span>${esc(o.textContent)}</span><i>✓</i></button>`)).join('');
+    box.innerHTML = `${sheet ? `<i class="dpk-grip"></i>${title ? `<b class="dsel-title">${esc(title)}</b>` : ''}` : ''}<div class="dsel-list">${items || '<p class="dsel-empty">고를 항목이 없습니다.</p>'}</div>`;
+  }
+  function place() {
+    if (!cur || isSheet()) { if (box) box.style.left = box.style.top = box.style.minWidth = ''; return; }
+    const r = cur.sel.getBoundingClientRect();
+    box.style.minWidth = `${Math.max(r.width, 140)}px`;
+    const w = box.offsetWidth; const h = box.offsetHeight;
+    const left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+    let top = r.bottom + 6; if (top + h > window.innerHeight - 8 && r.top - h - 6 > 8) top = r.top - h - 6;
+    box.style.left = `${left}px`; box.style.top = `${Math.max(8, top)}px`;
+  }
+  // 마우스는 누르는 순간, 손가락은 떼는 순간(화면을 밀면 열지 않음)
+  let tStart = null;
+  document.addEventListener('pointerdown', (e) => { const s = target(e.target); if (!s || e.pointerType === 'touch') return; e.preventDefault(); if (cur && cur.sel === s) close(); else open(s); }, true);
+  document.addEventListener('touchstart', (e) => { const p = e.touches[0]; tStart = target(e.target) ? { x: p.clientX, y: p.clientY } : null; }, { capture: true, passive: true });
+  document.addEventListener('touchend', (e) => {
+    const s = target(e.target); if (!s || !tStart) return;
+    const p = e.changedTouches[0]; if (Math.abs(p.clientX - tStart.x) > 10 || Math.abs(p.clientY - tStart.y) > 10) return;
+    e.preventDefault(); if (!cur || cur.sel !== s) open(s);
+  }, { capture: true, passive: false });
+  document.addEventListener('mousedown', (e) => { if (target(e.target)) e.preventDefault(); }, true);
+  document.addEventListener('click', (e) => { if (target(e.target)) e.preventDefault(); }, true);
+  document.addEventListener('keydown', (e) => {
+    if (cur) {
+      const btns = [...box.querySelectorAll('[data-i]:not(:disabled)')];
+      const k = btns.findIndex((b) => Number(b.dataset.i) === cur.act);
+      if (e.key === 'Escape' || e.key === 'Tab') { if (e.key === 'Escape') e.preventDefault(); close(); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); const n = btns[Math.max(0, Math.min(btns.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1)))]; if (!n) return;
+        cur.act = Number(n.dataset.i); btns.forEach((b) => b.classList.toggle('act', b === n)); n.scrollIntoView({ block: 'nearest' }); return;
+      }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); box.querySelector(`[data-i="${cur.act}"]`)?.click(); }
+      return;
+    }
+    const s = target(e.target); if (s && (e.key === 'Enter' || e.key === ' ' || (e.altKey && e.key === 'ArrowDown'))) { e.preventDefault(); open(s); }
+  }, true);
+  window.addEventListener('resize', () => { if (cur) { render(); place(); } });
+  document.addEventListener('scroll', (e) => { if (cur && !box.contains(e.target)) place(); }, true);
+  document.addEventListener('close', (e) => { if (box && e.target.contains?.(box)) close(); }, true);
+})();

@@ -1563,3 +1563,95 @@ html.tK body.dlayout #app-view .sp-form .filters, .sp-form .filters { background
 @media (max-width: 900px) {
   .sp-submit .btn { flex: 1; }
 }
+
+/* 휴대폰에서 누를 때 번쩍이는 기본 파란색·기본 파란 포커스 테두리 → 테마 색 (2026-12-04 사용자) */
+html, body, button, a, label, [role=button] { -webkit-tap-highlight-color: rgba(227, 6, 19, .12); }
+:focus-visible { outline-color: #e30613; }
+
+/* 근무표 지원 근무 표시 (2026-12-04 사용자): 원래 점포에서는 그날 흐리게 + '→ ○○ 지원', 받는 점포에는 '지원 인력' 묶음 */
+.scell .ssup { color: #c4302b; }
+.scell.saway { opacity: .45; }
+.scell.sna { background: repeating-linear-gradient(135deg, #f4f4f5 0 6px, #fafafa 6px 12px); cursor: default; }
+.sch-grid tr.grp.sgst td { background: #fff1ee; color: #c4302b; }
+.sch-grid tr.grp.sgst td span { color: #c97a72; }
+.sday-grp.sgst { color: #c4302b; }
+.sday-row .scell b .ssub { font-size: 11px; font-weight: 600; color: #8b95a1; margin-left: 6px; }
+
+/* ===== 날짜·시간·월 선택 창 (2026-12-04 사용자: 기본 창 대신 테마에 맞춤, design.js) ===== */
+.dpk-back { position: fixed; inset: 0; z-index: 9998; background: transparent; }
+.dpk-back.sheet { background: rgba(25, 25, 25, .35); }
+.dpk { position: fixed; z-index: 9999; background: #fff; border-radius: 22px; box-shadow: 0 14px 40px rgba(0, 0, 0, .18); padding: 14px 14px 12px; width: 292px; box-sizing: border-box; font-family: inherit; color: #191919; }
+.dpk.tm { width: 220px; }
+.dpk.dt { width: 480px; }
+.dpk.dt .dpk-body { display: flex; gap: 14px; }
+.dpk.dt .dpk-cal { flex: 1; }
+.dpk.dt .dpk-time { width: 150px; }
+.dpk button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.dpk-head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 8px; }
+.dpk-head b { font-size: 16px; font-weight: 800; }
+.dpk-nav { width: 34px; height: 34px; border-radius: 50% !important; background: #f5f5f5 !important; font-size: 18px !important; line-height: 1; }
+.dpk-nav:hover { background: #ffe4df !important; }
+.dpk-wd, .dpk-days { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+.dpk-wd span { font-size: 12px; font-weight: 700; color: #8b95a1; padding: 4px 0; }
+.dpk-wd .sun, .dpk-days .sun { color: #e30613; }
+.dpk-days { gap: 2px; }
+.dpk-days button { height: 36px; border-radius: 50%; font-size: 14px; font-weight: 600; }
+.dpk-days button:hover { background: #fff1ee; }
+.dpk-days button.today { box-shadow: inset 0 0 0 1.5px #e30613; color: #e30613; }
+.dpk-days button.sel { background: #e30613 !important; color: #fff !important; box-shadow: none; }
+.dpk-days button:disabled { opacity: .25; cursor: default; background: none; }
+.dpk-days.need { animation: dpkShake .3s; }
+@keyframes dpkShake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.dpk-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.dpk-months button { height: 44px; border-radius: 14px; background: #f7f7f8; font-size: 14px; font-weight: 700; }
+.dpk-months button:hover { background: #fff1ee; }
+.dpk-months button.today { box-shadow: inset 0 0 0 1.5px #e30613; color: #e30613; }
+.dpk-months button.sel { background: #e30613; color: #fff; box-shadow: none; }
+.dpk-months button:disabled { opacity: .3; cursor: default; }
+.dpk-thead { display: grid; grid-template-columns: 1fr 1fr; text-align: center; font-size: 12px; font-weight: 700; color: #8b95a1; padding: 4px 0 6px; }
+.dpk-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dpk-col { height: 228px; overflow-y: auto; background: #f7f7f8; border-radius: 14px; padding: 4px; scrollbar-width: thin; overscroll-behavior: contain; }
+.dpk.dt .dpk-col { height: 252px; }
+.dpk-col button { display: block; width: 100%; height: 36px; border-radius: 10px; font-size: 15px; font-weight: 600; }
+.dpk-col button:hover { background: #fff1ee; }
+.dpk-col button.sel { background: #e30613; color: #fff; }
+.dpk-foot { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.dpk-foot span { flex: 1; }
+.dpk-b { height: 36px; padding: 0 16px; border-radius: 999px !important; background: #f2f4f6 !important; font-size: 13.5px !important; font-weight: 700 !important; }
+.dpk-b:hover { background: #e9ebee !important; }
+.dpk-b.ok { background: #e30613 !important; color: #fff !important; }
+/* 휴대폰: 아래에서 올라오는 창 */
+.dpk.sheet { left: 0 !important; right: 0; bottom: 0; top: auto !important; width: auto !important; border-radius: 24px 24px 0 0; padding: 8px 18px calc(16px + env(safe-area-inset-bottom)); animation: dpkUp .18s ease-out; }
+.dpk.sheet.dt .dpk-body { flex-direction: column; gap: 10px; }
+.dpk.sheet.dt .dpk-time { width: auto; }
+.dpk.sheet.dt .dpk-col { height: 150px; }
+.dpk.sheet .dpk-days button { height: 42px; font-size: 15px; }
+.dpk.sheet .dpk-b { height: 44px; padding: 0 20px; font-size: 15px !important; }
+.dpk.sheet .dpk-b.ok, .dpk.sheet [data-act=close] { flex: 0 0 40%; }
+.dpk-grip { display: block; width: 40px; height: 4px; border-radius: 4px; background: #d9dce0; margin: 0 auto 12px; }
+@keyframes dpkUp { from { transform: translateY(30px); opacity: 0; } }
+/* 입력칸의 기본 달력·시계 아이콘을 테마 아이콘으로 */
+input[type=date], input[type=time], input[type=month], input[type=datetime-local] { cursor: pointer; }
+input[type=date]::-webkit-calendar-picker-indicator, input[type=month]::-webkit-calendar-picker-indicator, input[type=datetime-local]::-webkit-calendar-picker-indicator {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e30613' stroke-width='2' stroke-linecap='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='3'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E") center / 18px no-repeat; opacity: 1; cursor: pointer; }
+input[type=time]::-webkit-calendar-picker-indicator {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e30613' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E") center / 18px no-repeat; opacity: 1; cursor: pointer; }
+
+/* ===== 드롭다운(select) 목록 창 + 선택칸 화살표 (2026-12-04 사용자, design.js) ===== */
+select:not([multiple]) { -webkit-appearance: none; appearance: none; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e30613' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important; background-position: right 11px center !important; background-size: 15px !important; padding-right: 32px !important; }
+.dsel { position: fixed; z-index: 9999; background: #fff; border-radius: 18px; box-shadow: 0 14px 40px rgba(0, 0, 0, .18); padding: 6px; box-sizing: border-box; max-width: min(420px, calc(100vw - 16px)); font-family: inherit; color: #191919; }
+.dsel-list { max-height: 320px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.dsel-list button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 12px; background: none; font: inherit; font-size: 14px; font-weight: 600; color: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.dsel-list button span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dsel-list button i { font-style: normal; font-weight: 800; color: #e30613; visibility: hidden; }
+.dsel-list button:hover, .dsel-list button.act { background: #f7f7f8; }
+.dsel-list button.sel { background: #fff1ee; color: #e30613; }
+.dsel-list button.sel i { visibility: visible; }
+.dsel-list button:disabled { opacity: .35; cursor: default; background: none; }
+.dsel-empty { margin: 10px 12px; color: #8b95a1; font-size: 14px; }
+.dsel.sheet { left: 0 !important; right: 0; bottom: 0; top: auto !important; max-width: none; min-width: 0 !important; border-radius: 24px 24px 0 0; padding: 8px 12px calc(14px + env(safe-area-inset-bottom)); animation: dpkUp .18s ease-out; }
+.dsel.sheet .dsel-title { display: block; font-size: 16px; font-weight: 800; padding: 0 10px 8px; }
+.dsel.sheet .dsel-list { max-height: 55vh; }
+.dsel.sheet .dsel-list button { min-height: 50px; font-size: 16px; }
