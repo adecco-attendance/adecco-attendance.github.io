@@ -1543,7 +1543,8 @@ html.tK body.dlayout #app-view .sp-form .filters, .sp-form .filters { background
 .sp-note { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 13px; font-weight: 600; color: #4e5968; }
 .sp-note input { height: 40px; border: 0; border-radius: 10px; background: #fff; padding: 0 12px; font: inherit; font-size: 14px; color: #191919; }
 .sp-submit { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 12px; }
-.sp-search { flex: 1 1 200px; }
+.sp-search { flex: 0 0 180px; } /* 다른 칸과 비슷한 너비 (2026-12-04 사용자: 너무 길다) */
+@media (max-width: 900px) { .sp-search { flex: 1 1 100%; } }
 .sp-pick-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 10px; }
 .sp-search { position: relative; }
 .sp-search input[type=search] { width: 100%; box-sizing: border-box; height: 40px; border: 0; border-radius: 10px; background: #fff; padding: 0 12px; font: inherit; font-size: 14px; }
