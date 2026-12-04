@@ -2923,6 +2923,26 @@
     if (e.target.checked) staffChecked.add(id); else staffChecked.delete(id);
     updateLogoutButtons();
   });
+  // 직원 목록 엑셀 (2026-12-04 사용자): 점포명·이름·아이디·비밀번호·권한, 지금 화면의 점포·검색 조건 그대로
+  // 비밀번호는 등록·초기화 때 저장한 값(DB 31절 staff_passwords). 그 전에 만든 계정은 빈칸
+  $('s-export').addEventListener('click', async () => {
+    const btn = $('s-export');
+    btn.disabled = true;
+    try {
+      const { data, error } = await sb.rpc('staff_passwords_list');
+      if (error) return uiAlert(errMsg(error));
+      const pw = new Map((data || []).map((r) => [r.user_id, r.password]));
+      const fb = $('s-branch').value, fj = $('s-job').value;
+      const q = $('s-search').value.trim().toLowerCase();
+      const list = staff.filter((s) => !s.deleted_at && matchBranch(s.branch_id, fb) && matchJob(s.job_group_id ?? null, fj)
+        && (!q || s.name.toLowerCase().includes(q) || loginIdOf(s.email).toLowerCase().includes(q)))
+        .map((s) => [s.branch_id ? branchName(s.branch_id) : '', s.name, loginIdOf(s.email), pw.get(s.id) || '', roleLabel(roleOf(s))])
+        .sort((a, b) => a[0].localeCompare(b[0], 'ko') || a[1].localeCompare(b[1], 'ko'));
+      if (!list.length) return uiAlert('내려받을 직원이 없습니다.');
+      downloadXlsx(`직원목록_${ymd(new Date())}.xlsx`, [['점포명', '이름', '아이디', '비밀번호', '권한'], ...list],
+        { sheetName: '직원 목록', textCols: [2, 3] });
+    } finally { btn.disabled = false; }
+  });
   $('s-search').addEventListener('input', () => renderStaff());
   $('s-job').addEventListener('change', () => renderStaff());
   $('s-check-all').addEventListener('change', (e) => {
@@ -3035,7 +3055,7 @@
     return !Number.isNaN(+t) && t.toISOString().slice(0, 10) === iso && y >= 1950 && y <= 2100 ? iso : null;
   }
   const BULK_MAX = 2000;
-  let bulkRows = [];      // { line, name, id, branchName, branchId, roleText, role, pw, pwAuto, errors[], status, msg }
+  let bulkRows = [];      // { line, name, id, branchName, branchId, roleText, role, pw, errors[], status, msg }
   let bulkDone = false;
 
   let xlsxLoading = null;
@@ -3053,16 +3073,6 @@
     return xlsxLoading;
   }
 
-  // 헷갈리는 글자(0/O, 1/l/I)를 뺀 10자리 비밀번호
-  function randomPw() {
-    const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    const buf = new Uint32Array(10);
-    crypto.getRandomValues(buf);
-    let pw = Array.from(buf, (n) => chars[n % chars.length]).join('');
-    if (!/\d/.test(pw)) pw = pw.slice(0, 9) + '7';
-    return pw;
-  }
-
   const ROLE_WORDS = { '': 'user', 일반: 'user', '일반 사용자': 'user', 일반사용자: 'user', 사용자: 'user', 직원: 'user', user: 'user',
     슈퍼바이저: 'supervisor', supervisor: 'supervisor', 매니저: 'manager', manager: 'manager', '총괄 매니저': 'manager', 총괄매니저: 'manager', 총괄: 'manager',
     '권역 매니저': 'region', 권역매니저: 'region', 권역: 'region', region: 'region' };
@@ -3073,13 +3083,13 @@
     const guide = [
       ['칸', '필수', '설명', '예시'],
       ['이름', '필수', '30자 이내', '홍길동'],
-      ['아이디', '필수', `영문 소문자·숫자·. _ - 로 2~30자. 로그인할 때 이 아이디만 입력합니다. (@${CFG.EMAIL_DOMAIN || ''})`, 'hong / 00123'],
-      ['점포', '선택', '아래 [사용 중인 점포] 이름을 그대로 적습니다. 비우면 점포 미지정', branches.find((b) => b.is_active)?.name || '본사'],
+      ['아이디', '선택', `영문·숫자·. _ - 로 2~30자 (대문자는 소문자로 저장, 로그인은 대소문자 구분 없음). 비우면 이름을 여권 로마자 표기로 바꿔 자동으로 만듭니다 (홍길동 → honggildong, 겹치면 뒤에 숫자). 로그인할 때 이 아이디만 입력합니다. (@${CFG.EMAIL_DOMAIN || ''})`, 'Admin1 / 00123 / (비움)'],
+      ['점포', '선택', '칸의 ▼ 목록에서 고릅니다 (아래 [사용 중인 점포]와 같음). 비우면 점포 미지정', branches.find((b) => b.is_active)?.name || '본사'],
       ['입사일', '선택', '2024-01-02 형식 (2024.1.2, 24-1-2도 가능). 근태표 엑셀에 표시됩니다', '2024-01-02'],
       ...(FEATURE_JOB_GROUPS ? [['분류', '선택', '아래 [분류 목록] 이름을 그대로 적습니다 (직원 관리 → 직원 분류에서 만든 이름). 비우면 미지정', jobGroups[0]?.name || '판매']] : []),
       ['권한', '선택', isHQ() ? '일반 사용자 / 슈퍼바이저 / 권역 매니저 / 총괄 매니저 중 하나. 비우면 일반 사용자. 슈퍼바이저는 점포 필수. 권역 매니저의 담당 점포는 등록 후 직원 목록에서 지정'
         : '일반 사용자 / 슈퍼바이저 중 하나. 비우면 일반 사용자. 점포는 담당 점포 중에서 필수', '일반 사용자'],
-      ['초기 비밀번호', '선택', '8자 이상. 비우면 10자리 무작위로 자동 생성', ''],
+      ['초기 비밀번호', '필수', '8자 이상. 직원이 처음 로그인할 때 쓰는 비밀번호', ''],
       [],
       [isRegion() ? '사용 중인 점포 (담당 점포)' : '사용 중인 점포'],
       ...scopeBranches().filter((b) => b.is_active).map((b) => [b.name]),
@@ -3088,11 +3098,19 @@
     // 권한 칸은 엑셀 드롭다운으로 고름 (2026-12-04 사용자), 목록 밖 값은 막음
     const roleCol = colName(BULK_HEAD.indexOf('권한'));
     const roles = isHQ() ? ['일반 사용자', '슈퍼바이저', '권역 매니저', '총괄 매니저'] : ['일반 사용자', '슈퍼바이저'];
+    // 점포 칸도 드롭다운 (2026-12-04 사용자): 점포가 많으면 글자 수 제한이 있어 시트 '점포 목록'을 참조
+    const storeCol = colName(BULK_HEAD.indexOf('점포'));
+    const stores = scopeBranches().filter((b) => b.is_active);
+    const lists = [{ sqref: `${roleCol}2:${roleCol}${BULK_MAX + 1}`, src: `"${roles.join(',')}"`, strict: true }];
+    const sheets = [{ name: '작성 안내', lines: guide }];
+    if (stores.length) {
+      sheets.push({ name: '점포 목록', lines: [['점포'], ...stores.map((b) => [b.name])] });
+      lists.push({ sqref: `${storeCol}2:${storeCol}${BULK_MAX + 1}`, src: `'점포 목록'!$A$2:$A$${stores.length + 1}`, strict: true });
+    }
     // 아이디·비밀번호 칸은 텍스트 서식 (00123 같은 사번이 123으로 바뀌지 않게)
     downloadXlsx('직원_일괄등록_양식.xlsx', [BULK_HEAD], {
       sheetName: '직원 명단', textCols: BULK_TEXT_COLS, blankRows: BULK_MAX, filter: false,
-      sheets: [{ name: '작성 안내', lines: guide }],
-      lists: [{ sqref: `${roleCol}2:${roleCol}${BULK_MAX + 1}`, src: `"${roles.join(',')}"`, strict: true }],
+      sheets, lists,
     });
   });
 
@@ -3131,17 +3149,93 @@
     return rows;
   }
 
+  // ---- 한글 이름 → 영문 아이디 (2026-12-04 사용자) ----
+  //  외교부 여권 '추천 로마자 성명 검색'(passport.go.kr, 문체부 고시 제2024-0027호)의 첫 번째 추천 표기를 따름.
+  //  성은 그 사이트가 첫 번째로 보여 주는 표기(김 GIM, 이 LEE, 박 BAK, 최 CHOE …), 이름은 글자 사이 소리 규칙을
+  //  그 사이트 결과에 맞춘 표(2026-12-04 실제 조회로 확인)대로. 아이디 = 성+이름 붙여서 소문자 (홍길동 → honggildong)
+  const RM_SUR = { 김: 'gim', 이: 'lee', 박: 'bak', 최: 'choe', 정: 'jeong', 강: 'kang', 조: 'jo', 윤: 'yun', 장: 'jang', 임: 'im', 한: 'han', 오: 'oh', 서: 'seo', 신: 'shin', 권: 'gwon', 황: 'hwang', 안: 'an', 송: 'song', 전: 'jeon', 홍: 'hong', 유: 'yu', 고: 'go', 문: 'mun', 양: 'yang', 손: 'son', 배: 'bae', 백: 'baek', 허: 'heo', 남: 'nam', 심: 'sim', 노: 'noh', 하: 'ha', 곽: 'gwak', 성: 'seong', 차: 'cha', 주: 'ju', 우: 'woo', 구: 'gu', 민: 'min', 류: 'ryu', 나: 'na', 진: 'jin', 지: 'ji', 엄: 'eom', 채: 'chae', 원: 'won', 천: 'cheon', 방: 'bang', 공: 'gong', 현: 'hyeon', 함: 'ham', 변: 'byeon', 염: 'yeom', 여: 'yeo', 추: 'chu', 도: 'do', 소: 'so', 석: 'seok', 선: 'seon', 설: 'seol', 마: 'ma', 길: 'gil', 연: 'yeon', 위: 'wi', 표: 'pyo', 명: 'myeong', 기: 'gi', 반: 'ban', 라: 'ra', 왕: 'wang', 금: 'geum', 옥: 'ock', 육: 'yuk', 인: 'in', 맹: 'maeng', 제: 'je', 모: 'mo', 탁: 'tak', 국: 'guk', 어: 'eo', 은: 'eun', 편: 'pyeon', 용: 'yong', 예: 'ye', 경: 'gyung', 봉: 'bong', 사: 'sa', 부: 'bu', 피: 'pi', 감: 'gam', 승: 'seung', 시: 'si', 두: 'du', 계: 'gye', 범: 'beom', 태: 'tae', 내: 'nae', 단: 'dan', 려: 'ryeo', 견: 'gyeon', 빈: 'been', 호: 'ho', 묵: 'muk', 목: 'mok', 형: 'hyeong', 좌: 'jwa', 갈: 'gal', 순: 'sun', 황보: 'hwangbo', 남궁: 'namgung', 제갈: 'jegal', 선우: 'seonu', 독고: 'dokgo', 사공: 'sagong', 서문: 'seomun', 동방: 'dongbang' };
+  const RM_INI = ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h'];
+  const RM_VOW = ['a', 'ae', 'ya', 'yae', 'eo', 'e', 'yeo', 'ye', 'o', 'wa', 'wae', 'oe', 'yo', 'u', 'wo', 'we', 'wi', 'yu', 'eu', 'ui', 'i'];
+  // 받침(0=없음, 1ㄱ 2ㄲ 3ㄳ 4ㄴ 5ㄵ 6ㄶ 7ㄷ 8ㄹ 9ㄺ 10ㄻ 11ㄼ 12ㄽ 13ㄾ 14ㄿ 15ㅀ 16ㅁ 17ㅂ 18ㅄ 19ㅅ 20ㅆ 21ㅇ 22ㅈ 23ㅊ 24ㅋ 25ㅌ 26ㅍ 27ㅎ)
+  const RM_FIN = ['', 'k', 'k', 'k', 'n', 'n', 'n', 't', 'l', 'k', 'm', 'l', 'l', 'l', 'p', 'l', 'm', 'p', 'p', 't', 't', 'ng', 't', 't', 'k', 't', 'p', 't'];
+  // 뒤 글자가 모음(ㅇ)으로 시작할 때: [앞 글자에 남는 소리, 넘어가는 소리]
+  const RM_LINK = { 1: ['', 'g'], 2: ['', 'kk'], 3: ['k', 's'], 4: ['', 'n'], 5: ['n', 'j'], 6: ['n', ''], 7: ['', 'd'], 8: ['', 'l'], 9: ['l', 'g'], 10: ['l', 'm'], 11: ['l', 'b'], 12: ['l', 's'], 13: ['l', 't'], 14: ['l', 'p'], 15: ['', 'r'], 16: ['', 'm'], 17: ['', 'b'], 18: ['p', 's'], 19: ['', 's'], 20: ['', 'ss'], 21: ['ng', ''], 22: ['', 'j'], 23: ['', 'ch'], 24: ['', 'k'], 25: ['', 't'], 26: ['', 'p'], 27: ['', ''] };
+  function rmPair(f, i, v) { // f: 앞 받침, i: 뒤 첫소리(0~18), v: 뒤 모음 → [받침 소리, 첫소리]
+    if (!f) return ['', RM_INI[i]];
+    if (i === 11) { // ㅇ (모음으로 시작)
+      if (v === 20 && f === 7) return ['', 'j'];   // 굳이 guji
+      if (v === 20 && f === 25) return ['', 'ch'];  // 같이 gachi
+      return RM_LINK[f];
+    }
+    if (i === 18) { // ㅎ
+      if (f === 7 || f === 25) return ['', 't'];    // 닫혀 datyeo, 밭해 batae
+      if (f === 27) return ['t', 'h'];
+      return [RM_FIN[f], 'h'];                      // 묵호 mukho, 집현 jiphyeon
+    }
+    if (f === 27) { // ㅎ 받침 + ㄱㄷㅈ → 거센소리, ㄴ → nn
+      if (i === 0) return ['', 'k']; if (i === 3) return ['', 't']; if (i === 12) return ['', 'ch']; if (i === 2) return ['n', 'n'];
+    }
+    if (i === 2 || i === 6) { // ㄴ ㅁ 앞 (콧소리되기: 그 사이트 결과 기준)
+      if ([7, 19, 20, 22, 25].includes(f)) return ['n', RM_INI[i]];          // 옷매 onmae, 닫는 danneun
+      if (f === 17 || f === 18) return ['m', RM_INI[i]];                    // 밥물 bammul, 없는 eomneun
+      if (f === 9) return i === 2 ? ['l', 'l'] : ['ng', 'm'];               // 읽는 illeun, 닭만 dangman
+      if (f === 24 && i === 6) return ['ng', 'm'];                          // 부엌문 bueongmun
+    }
+    if (i === 5) { // ㄹ 앞
+      if (f === 8) return ['l', 'l'];                                       // 별래 byeollae
+      if (f === 17 || f === 26) return ['m', 'n'];                          // 법률 beomnyul, 옆리 yeomni
+      if ([7, 19, 22, 23].includes(f)) return ['n', 'n'];                   // 옷리 onni, 꽃량 kkonnyang
+      if (f === 25) return ['l', 'l'];                                      // 밭례 ballye
+    }
+    return [RM_FIN[f], RM_INI[i]];
+  }
+  function romanizeGiven(s) {
+    const sy = [...s].map((ch) => { const c = ch.charCodeAt(0) - 0xAC00; return c >= 0 && c < 11172 ? { i: Math.floor(c / 588), v: Math.floor((c % 588) / 28), f: c % 28 } : null; });
+    if (sy.some((x) => !x)) return '';
+    let out = '';
+    sy.forEach((x, k) => {
+      const prev = sy[k - 1];
+      const ini = prev ? rmPair(prev.f, x.i, x.v)[1] : RM_INI[x.i];
+      const next = sy[k + 1];
+      const fin = next ? rmPair(x.f, next.i, next.v)[0] : RM_FIN[x.f];
+      out += ini + RM_VOW[x.v] + fin;
+    });
+    return out;
+  }
+  // 이름 → 아이디 바탕. 한글 이름이 아니면 영문·숫자만 소문자로 (예: Amy → amy)
+  function nameToId(name) {
+    const n = String(name || '').replace(/\s+/g, '');
+    if (/^[가-힣]{2,}$/.test(n)) {
+      const two = n.length >= 3 && RM_SUR[n.slice(0, 2)] ? 2 : 1;
+      const sur = RM_SUR[n.slice(0, two)] || romanizeGiven(n.slice(0, two));
+      return (sur + romanizeGiven(n.slice(two))).slice(0, 28);
+    }
+    const a = n.toLowerCase().replace(/[^a-z0-9._-]/g, '');
+    return a.length >= 2 ? a.slice(0, 28) : '';
+  }
+
   function checkBulk(rows) {
     const taken = new Set();
     staff.filter((s) => !s.deleted_at).forEach((s) => taken.add(loginIdOf(s.email)));
     authStatus.forEach((u) => { if (u.email) taken.add(loginIdOf(u.email)); });
+    // 아이디 칸이 비어 있으면 이름으로 만듦. 이미 있는 아이디·파일 안 아이디와 겹치면 뒤에 2, 3 … (직접 적은 아이디가 우선)
+    rows.forEach((r) => { if (r.idAuto) { r.id = ''; r.idAuto = false; } });
+    const used = new Set([...taken, ...rows.map((r) => r.id).filter(Boolean)]);
+    rows.forEach((r) => {
+      if (r.id || !r.name) return;
+      const base = nameToId(r.name);
+      if (!base) return;
+      let id = base;
+      for (let n = 2; used.has(id); n++) id = `${base}${n}`;
+      used.add(id); r.id = id; r.idAuto = true;
+    });
     const count = new Map();
     rows.forEach((r) => count.set(r.id, (count.get(r.id) || 0) + 1));
     rows.forEach((r) => {
       const e = [];
       if (!r.name) e.push('이름 없음'); else if (r.name.length > 30) e.push('이름 30자 초과');
       if (!r.id) e.push('아이디 없음');
-      else if (!/^[a-z0-9._-]{2,30}$/.test(r.id)) e.push('아이디는 영문 소문자·숫자·._- 2~30자');
+      else if (!/^[a-z0-9._-]{2,30}$/.test(r.id)) e.push('아이디는 영문·숫자·._- 2~30자');
       else if (taken.has(r.id)) e.push('이미 사용 중인 아이디');
       else if (count.get(r.id) > 1) e.push('파일 안에서 아이디 중복');
       r.branchId = null;
@@ -3163,8 +3257,8 @@
       if (!r.role) e.push(`권한 "${r.roleText}"을(를) 알 수 없음`);
       else if (r.role === 'supervisor' && !r.branchId) e.push('슈퍼바이저는 점포 필수');
       else if (!isHQ() && (r.role === 'manager' || r.role === 'region')) e.push('매니저 권한은 총괄 매니저만 지정');
-      r.pwAuto = !r.pw;
-      if (r.pwAuto) r.pw = randomPw();
+      // 초기 비밀번호는 올리는 사람이 직접 입력 (자동 생성 없음, 2026-12-04 사용자)
+      if (!r.pw) e.push('초기 비밀번호 필수');
       else if (r.pw.length < 8) e.push('비밀번호 8자 이상');
       r.errors = e;
       r.status = e.length ? 'invalid' : 'ready';
@@ -3197,8 +3291,8 @@
       const res = r.status === 'invalid' ? `<span class="bulk-bad">${esc(r.msg)}</span>`
         : r.status === 'fail' ? `<span class="bulk-bad">등록 실패: ${esc(r.msg)}</span>`
           : r.status === 'done' ? '<span class="bulk-good">등록됨</span>' : '<span class="muted">등록 가능</span>';
-      return `<tr class="${cls}"><td class="num">${r.line}</td><td>${esc(r.name)}</td><td>${esc(r.id)}</td><td>${esc(r.branchName || '(미지정)')}</td><td>${esc(r.hire || r.hireText || '')}</td>${FEATURE_JOB_GROUPS ? `<td>${esc(r.jobText || '')}</td>` : ''}
-        <td>${r.role ? roleLabel(r.role) : esc(r.roleText)}</td><td>${r.pwAuto ? '<span class="muted">자동 생성</span>' : '직접 지정'}</td><td>${res}</td></tr>`;
+      return `<tr class="${cls}"><td class="num">${r.line}</td><td>${esc(r.name)}</td><td>${esc(r.id)}${r.idAuto ? ' <span class="muted">(자동)</span>' : ''}</td><td>${esc(r.branchName || '(미지정)')}</td><td>${esc(r.hire || r.hireText || '')}</td>${FEATURE_JOB_GROUPS ? `<td>${esc(r.jobText || '')}</td>` : ''}
+        <td>${r.role ? roleLabel(r.role) : esc(r.roleText)}</td><td>${r.pw ? '입력됨' : '<span class="muted">없음</span>'}</td><td>${res}</td></tr>`;
     }).join('');
   }
 
