@@ -1679,3 +1679,6 @@ tr.log-del .logline .lg-t { text-decoration: none; }
 /* 영구 삭제 창 확인 체크 (2026-12-04): 체크칸과 글자를 한 줄로 */
 dialog label.check-label { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px; }
 dialog label.check-label input[type=checkbox] { width: 18px !important; height: 18px; flex: 0 0 auto; margin: 0; accent-color: #e30613; }
+
+/* 점포 관리 숫자 카드(점포 수 하나): 화면 폭 전체로 늘어나지 않게 (2026-12-07 사용자) */
+@media (min-width: 601px) { #kpi-branch-list.kpi-row { grid-template-columns: minmax(0, 260px) !important; } }
