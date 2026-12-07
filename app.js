@@ -1977,18 +1977,34 @@
       todayByBranch = new Map(stats.map(({ g, c }) => [g.id, c]));
       if ($('bmaster')) branchMaster();
       $('kpi-in').textContent = total.in; $('kpi-working').textContent = total.working; $('kpi-out').textContent = total.out;
-      $('today-cards').innerHTML = stats.length ? stats.map(({ g, c }) => `<div class="scard${c.in ? '' : ' zero'}">
+      if (presentBranch !== undefined && !stats.some(({ g, c }) => g.id === presentBranch && c.in)) presentBranch = undefined; // 고른 점포 기록이 없어졌으면 닫음
+      $('today-cards').innerHTML = stats.length ? stats.map(({ g, c }) => `<div class="scard${c.in ? ' pick' : ' zero'}${c.in && g.id === presentBranch ? ' on' : ''}" data-bid="${g.id ?? 'none'}">
           <div class="scard-h"><span class="scard-ic"></span>${esc(g.name)}</div>
           <div class="scard-r"><i class="pdot p-in"></i>출근<b>${c.in}</b></div>
           <div class="scard-r"><i class="pdot p-work"></i>근무 중<b class="c-work">${c.working}</b></div>
           <div class="scard-r"><i class="pdot p-out"></i>퇴근<b>${c.out}</b></div>
         </div>`).join('') : `<p class="empty">${tbody.textContent}</p>`;
     }
-    // 출근자 명단 접기란: 펼침 상태는 새로고침해도 유지 (details 요소는 그대로 두고 내용만 바꿈)
-    $('present-box').hidden = !total.in; // 출근 기록이 없으면 명단 접기란도 숨김
-    $('present-head').innerHTML = `출근자 명단 <b>${total.in}명</b> <span class="muted">· 근무 중 ${total.working} · 퇴근 ${total.out}</span>`;
-    if (total.in && $('present-box').open) loadPresent(); else if (!$('present-box').open) $('present-list').innerHTML = '';
+    // 출근자 명단: 점포 카드를 눌렀을 때만 그 점포 명단을 받음 (새로고침해도 고른 점포 유지)
+    if (!$('today-kpi')) presentBranch = undefined;
+    showPresent(presentBranch === undefined ? null : { id: presentBranch, c: todayByBranch.get(presentBranch) });
   }
+  let presentBranch; // 명단을 보는 점포 id (undefined = 안 봄, null = 점포 미지정)
+  function showPresent(sel, scroll = false) {
+    const box = $('present-box');
+    if (!sel || !sel.c?.in) { box.hidden = true; box.open = false; $('present-list').innerHTML = ''; return; }
+    const g = todayGroups().find((x) => x.id === sel.id);
+    box.hidden = false; box.open = true;
+    $('present-head').innerHTML = `출근자 명단 · ${esc(g?.name || '')} <b>${sel.c.in}명</b> <span class="muted">· 근무 중 ${sel.c.working} · 퇴근 ${sel.c.out}</span>`;
+    loadPresent().then(() => { if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  }
+  $('today-cards').addEventListener('click', (e) => {
+    const card = e.target.closest('.scard.pick'); if (!card) return;
+    const id = card.dataset.bid === 'none' ? null : Number(card.dataset.bid);
+    presentBranch = presentBranch === id ? undefined : id; // 같은 점포를 다시 누르면 닫음
+    $('today-cards').querySelectorAll('.scard').forEach((el) => el.classList.toggle('on', el === card && presentBranch !== undefined));
+    showPresent(presentBranch === undefined ? null : { id, c: todayByBranch.get(id) }, true);
+  });
   // 권한 범위 안의 점포 묶음 (+ 점포 미지정)
   function todayGroups() {
     let groups = [...branches.map((b) => ({ id: b.id, name: b.name, active: b.is_active })), { id: null, name: '점포 미지정', active: false }];
@@ -2002,8 +2018,12 @@
     const seq = ++presentSeq;
     const today = ymd(new Date());
     if (!$('present-list').innerHTML.trim()) $('present-list').innerHTML = '<p class="muted small">불러오는 중...</p>';
-    const { data, error } = await fetchAll(() => sb.from('attendance')
-      .select('id, user_id, branch_id, clock_in, clock_out, profile:profiles!attendance_user_id_fkey(name)').eq('work_date', today).order('clock_in'));
+    const bid = presentBranch;
+    if (bid === undefined) return;
+    const { data, error } = await fetchAll(() => { // 고른 점포 기록만
+      const q = sb.from('attendance').select('id, user_id, branch_id, clock_in, clock_out, profile:profiles!attendance_user_id_fkey(name)').eq('work_date', today);
+      return (bid === null ? q.is('branch_id', null) : q.eq('branch_id', bid)).order('clock_in');
+    });
     if (seq !== presentSeq) return;
     if (error) { $('present-list').innerHTML = `<p class="muted small">${esc(errMsg(error))}</p>`; return; }
     const present = []; // [{ name, recs }]
@@ -2020,7 +2040,8 @@
         <div class="pinfo"><b>${esc(n)}${sup}</b><span>${esc(bname)}</span></div>
         <span class="ptime">${hm(r.clock_in)}~${r.clock_out ? hm(r.clock_out) : ''}</span></div>`; };
     const allRecs = present.flatMap((g) => g.recs.map((r) => [r, g.name]));
-    if ($('today-kpi')) { $('present-list').innerHTML = `<div class="kanban">
+    if ($('today-kpi')) { $('present-list').innerHTML = `<div class="kanban k3">
+        <div class="kcol"><div class="khead"><span class="kpill k-in">출근</span><b>${allRecs.length}</b></div>${allRecs.map(([r, b]) => pcard(r, b)).join('')}</div>
         <div class="kcol"><div class="khead"><span class="kpill k-work">근무 중</span><b>${total.working}</b></div>${allRecs.filter(([r]) => !r.clock_out).map(([r, b]) => pcard(r, b)).join('')}</div>
         <div class="kcol"><div class="khead"><span class="kpill k-out">퇴근</span><b>${total.out}</b></div>${allRecs.filter(([r]) => r.clock_out).map(([r, b]) => pcard(r, b)).join('')}</div>
       </div>`; return; }
@@ -2033,7 +2054,11 @@
       </div>`).join('');
   }
   $('today-refresh').addEventListener('click', loadTodaySummary);
-  $('present-box').addEventListener('toggle', () => { if ($('present-box').open) loadPresent(); });
+  $('present-box').addEventListener('toggle', () => { // 명단을 접으면 점포 선택도 풂
+    if ($('present-box').open || presentBranch === undefined) return;
+    presentBranch = undefined; $('present-box').hidden = true;
+    $('today-cards').querySelectorAll('.scard.on').forEach((el) => el.classList.remove('on'));
+  });
 
   // 퇴근 미기록: 최근 7일(오늘 제외) 출근만 있고 퇴근이 없는 기록 → 근무시간이 0으로 계산되므로 알림
   let missOutRows = [];
