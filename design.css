@@ -1728,3 +1728,7 @@ html #today-cards .scard.on { box-shadow: inset 0 0 0 2px #191f28 !important; }
 /* 출근자 명단 세 칸: 출근(전체) · 근무 중 · 퇴근 — PC는 나란히, 휴대폰은 위아래 */
 @media (min-width: 901px) { .kanban.k3 { grid-template-columns: repeat(3, 1fr); } }
 html .kpill.k-in { background: #ffe4e0 !important; color: #191f28 !important; }
+/* 총괄·권역 매니저 홈 QR: 같은 검정 버튼 위에 투명한 점포 드롭다운을 겹침 → 누르면 점포 목록, 고르면 그 점포 QR (2026-12-07) */
+.hhead .h-qr-sel { position: absolute; right: 28px; bottom: 20px; width: 84px; height: 84px; opacity: 0; z-index: 4; cursor: pointer; padding: 0; border: 0; }
+.hhead .h-qr-sel[hidden] { display: none; }
+@media (max-width: 900px) { .hhead .h-qr-sel { right: 18px; bottom: 16px; width: 72px; height: 72px; } }

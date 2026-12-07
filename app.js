@@ -148,6 +148,7 @@
   const otStatusTag = (s) => `<span class="st ${OT_STATUS[s]?.[1] || ''}">${OT_STATUS[s]?.[0] || s}</span>`;
   // 샤플형 화면: 표 위 숫자 카드 + 이름 앞 동그라미 (2026-11-25 샤플형 디자인)
   const SHOPL = true;
+  const QR_ICON = '<svg class="qi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 3h7v7H3zM5 5v3h3V5zM14 3h7v7h-7zM16 5v3h3V5zM3 14h7v7H3zM5 16v3h3v-3z"/><rect x="14" y="14" width="3" height="3"/><rect x="18" y="14" width="3" height="3"/><rect x="14" y="18" width="3" height="3"/><rect x="18" y="18" width="3" height="3"/><rect x="16" y="16" width="3" height="3"/></svg>';
   const AVC = ['#3182f6', '#f04452', '#00b386', '#ff9f1a', '#8b5cf6', '#14b8c4'];
   const avName = (n) => {
     n = n || '';
@@ -385,13 +386,15 @@
     else if (isManager()) { $('h-clock-slot').append(cc); meCard.classList.add('has-clock'); meCard.removeAttribute('data-go'); }
     else $('employee-view').prepend(cc);
     // 슈퍼바이저 홈 배너 오른쪽: QR 아이콘 + 점포명 버튼 (2026-12-03, 아이콘형 2026-12-04)
-    $('h-qr-btn').hidden = !isManager();
+    // 총괄·권역 매니저도 같은 자리 버튼 → 점포 드롭다운에서 고르면 그 점포 QR (2026-12-07, 담당 점포 1곳이면 바로)
+    $('h-qr-btn').hidden = !(isManager() || isMgr());
+    if (isMgr()) fillQrSel();
     // 총괄 홈 배너: 작은 '근태 마감' 버튼 (가끔 쓰는 기능이라 눈에 덜 띄게, 2026-12-07)
     $('h-close-btn').hidden = !isHQ();
     if (isHQ()) extraP.then(renderCloseBtn);
     if (isManager()) {
       const bn = me.branch?.name || '점포';
-      $('h-qr-btn').innerHTML = `<svg class="qi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 3h7v7H3zM5 5v3h3V5zM14 3h7v7h-7zM16 5v3h3V5zM3 14h7v7H3zM5 16v3h3v-3z"/><rect x="14" y="14" width="3" height="3"/><rect x="18" y="14" width="3" height="3"/><rect x="14" y="18" width="3" height="3"/><rect x="18" y="18" width="3" height="3"/><rect x="16" y="16" width="3" height="3"/></svg><span class="qn">${esc(bn)}</span>`;
+      $('h-qr-btn').innerHTML = `${QR_ICON}<span class="qn">${esc(bn)}</span>`;
       $('h-qr-btn').setAttribute('aria-label', `${bn} QR 열기`);
       $('h-qr-btn').title = `${bn} QR`;
     }
@@ -1104,9 +1107,11 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopScan(); });
 
   // ---- 슈퍼바이저: 점포 QR 띄우기 ----
-  let qrShow = null; // { date, timer, lock }
+  // 총괄·권역 매니저: 관리자 메뉴 › 점포 관리 상세의 [QR]로 그 점포 QR (2026-12-07, DB 39절 branch_qr, 값은 슈퍼바이저와 같음)
+  let qrShow = null; // { date, timer, lock, bid }
   async function drawStoreQr() {
-    const [{ data, error }] = await Promise.all([sb.rpc('my_branch_qr'), loadQrGen()]);
+    const bid = qrShow?.bid;
+    const [{ data, error }] = await Promise.all([bid ? sb.rpc('branch_qr', { p_branch: bid }) : sb.rpc('my_branch_qr'), loadQrGen()]);
     if (error) throw error;
     const q = window.qrcode(0, 'M');
     q.addData(data.token);
@@ -1126,11 +1131,11 @@
     $('qr-show').hidden = true;
     $('qr-show-img').innerHTML = '';
   }
-  async function openStoreQr() {
+  async function openStoreQr(bid) {
     $('qr-show-name').textContent = '';
     $('qr-show-img').innerHTML = '';
     $('qr-show').hidden = false;
-    qrShow = { date: null, timer: 0, lock: null };
+    qrShow = { date: null, timer: 0, lock: null, bid: typeof bid === 'number' ? bid : null };
     try {
       qrShow.date = await drawStoreQr();
     } catch (e) {
@@ -1146,7 +1151,26 @@
       try { qrShow.date = await drawStoreQr(); } catch (e) { /* 다음에 다시 */ }
     }, 30000);
   }
-  $('h-qr-btn').addEventListener('click', openStoreQr);
+  $('h-qr-btn').addEventListener('click', () => {
+    if (!isMgr()) return openStoreQr();
+    const one = qrBranches(); if (one.length === 1) openStoreQr(one[0].id); // 담당 점포 1곳 (2곳 이상이면 위에 겹친 드롭다운이 받음)
+  });
+  // 매니저 홈 QR: 사용 중인 담당 점포 (총괄=전체)
+  const qrBranches = () => (isMgr() ? scopeBranches().filter((b) => b.is_active) : []);
+  function fillQrSel() {
+    const sel = $('h-qr-sel'); if (!sel || !me || !isMgr()) return;
+    const list = qrBranches();
+    sel.innerHTML = '<option value="" hidden>점포 QR</option>' + list.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+    sel.hidden = list.length < 2;
+    $('h-qr-btn').hidden = !list.length; // 사용 중인 담당 점포가 없으면 버튼도 숨김
+    const label = list.length === 1 ? list[0].name : '점포 QR';
+    $('h-qr-btn').innerHTML = `${QR_ICON}<span class="qn">${esc(label)}</span>`;
+    $('h-qr-btn').setAttribute('aria-label', `${label} 열기`);
+  }
+  $('h-qr-sel').addEventListener('change', (e) => {
+    const id = Number(e.target.value); e.target.selectedIndex = 0; // 같은 점포를 다시 골라도 열리도록
+    if (id) openStoreQr(id);
+  });
   $('qr-show-close').addEventListener('click', closeStoreQr);
   // 화면을 내렸다 다시 열면 화면 꺼짐 방지가 풀리므로 다시 요청
   document.addEventListener('visibilitychange', () => { if (!document.hidden && qrShow) keepAwake(); });
@@ -1478,6 +1502,7 @@
     const { data, error } = await sb.from('branches').select('*').order('name');
     if (error) { uiAlert(errMsg(error)); return; }
     branches = data;
+    fillQrSel();
     await loadJobGroups();
     ['p-branch', 'd-branch', 'o-branch', 's-branch', 'r-branch'].forEach((id) => {
       const cur = $(id).value;
