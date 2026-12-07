@@ -1675,3 +1675,7 @@ tr.log-del .logline .lg-t { text-decoration: none; }
   table.stack tr.log-row > td, table.stack tr.log-del > td { display: block; padding: 0 0 4px !important; text-align: left !important; }
   table.stack tr.log-row > td::before, table.stack tr.log-del > td::before { content: none !important; }
 }
+
+/* 영구 삭제 창 확인 체크 (2026-12-04): 체크칸과 글자를 한 줄로 */
+dialog label.check-label { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px; }
+dialog label.check-label input[type=checkbox] { width: 18px !important; height: 18px; flex: 0 0 auto; margin: 0; accent-color: #e30613; }

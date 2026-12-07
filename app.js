@@ -751,6 +751,7 @@
       renderBranches();
       Promise.all([loadBranches(), loadStaff()]).then(later('branch-list', renderBranches));
     }
+    if (sub === 'archive') arOpen(); // 프로젝트 기록 다운로드
     if (sub === 'retired') {
       renderRetired();
       Promise.all([loadBranches(), loadStaff(), loadRetiredSummary()]).then(renderRetired);
@@ -2239,11 +2240,10 @@
   }
 
   // 필터 조건으로 출퇴근 기록 조회 (1,000건 넘어도 전부)
-  function fetchRecords(prefix) {
-    const fb = $(`${prefix}-branch`).value;
-    const fu = $(`${prefix}-user`).value;
-    const from = $(`${prefix}-from`).value;
-    const to = $(`${prefix}-to`).value;
+  //  c: 조건을 직접 줄 때 (프로젝트 기록 다운로드), 없으면 그 화면(prefix)의 조회 칸
+  const condOf = (prefix) => ({ from: $(`${prefix}-from`).value, to: $(`${prefix}-to`).value, fb: $(`${prefix}-branch`).value, fu: $(`${prefix}-user`).value });
+  function fetchRecords(prefix, c = condOf(prefix)) {
+    const { fb, fu, from, to } = c;
     return fetchAll(() => {
       let q = sb.from('attendance')
         .select('*, branch:branches!attendance_branch_id_fkey(name), profile:profiles!attendance_user_id_fkey(name), editor:profiles!attendance_updated_by_fkey(name)')
@@ -2257,10 +2257,8 @@
   }
 
   // 기간 안의 승인된 초과근무 (자정 넘김 대비 하루 앞까지)
-  function fetchApprovedOt(prefix) {
-    const fu = $(`${prefix}-user`).value;
-    const from = $(`${prefix}-from`).value;
-    const to = $(`${prefix}-to`).value;
+  function fetchApprovedOt(prefix, c = condOf(prefix)) {
+    const { fu, from, to } = c;
     return fetchAll(() => {
       let q = sb.from('overtime_requests').select('*').eq('status', 'approved')
         .gte('work_date', shiftDate(from, -1)).lte('work_date', to).order('id');
@@ -2558,35 +2556,44 @@
   const workRegMs = (r) => { const reg = regularMs(r); return reg - breakMs(reg); }; // 소정근로 = 정규 근무 − 휴게
 
   async function exportAttendance(prefix, btn) {
-    const from = $(`${prefix}-from`).value;
-    const to = $(`${prefix}-to`).value;
-    if (!from || !to || from > to) return uiAlert('시작일과 종료일을 선택하세요.');
-    const dates = [];
-    for (let d = from; d <= to; d = shiftDate(d, 1)) { dates.push(d); if (dates.length > 62) return uiAlert('엑셀은 한 번에 62일까지 만들 수 있습니다. 기간을 줄여 주세요.'); }
+    const c = condOf(prefix);
+    if (!c.from || !c.to || c.from > c.to) return uiAlert('시작일과 종료일을 선택하세요.');
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = '만드는 중...';
-    let att; let otRes;
-    try {
-      await loadXlsx();
-      [att, otRes] = await Promise.all([fetchRecords(prefix), fetchApprovedOt(prefix)]);
-      if (!att.error) await ensureSched(att.data);
-    } catch (e) { uiAlert(e.message); return; }
-    finally { btn.disabled = false; btn.textContent = label; }
-    if (att.error || otRes.error) return uiAlert(errMsg(att.error || otRes.error));
-    const rows = att.data.filter((r) => jobHit(prefix, recJob(r)));
+    let A;
+    try { await loadXlsx(); A = await attendanceSheets(prefix, c); } catch (e) { uiAlert(e.message); return; } finally { btn.disabled = false; btn.textContent = label; }
+    if (A.msg) return uiAlert(A.msg);
+    const X = window.XLSX;
+    const wb = X.utils.book_new();
+    X.utils.book_append_sheet(wb, A.ws, '근태표');
+    X.utils.book_append_sheet(wb, A.ws2, '일별 상세');
+    const who = c.fu ? `_${A.list.find((p) => p.id === c.fu)?.name || ''}` : '';
+    X.writeFile(wb, `근태현황_${c.from}_${c.to}_${A.branchTitle}${who}.xlsx`, { compression: true });
+  }
+
+  // 근태표 시트 2개(달력형·일별 상세)를 만듦. prefix가 없으면(프로젝트 기록) 화면의 분류·이름 조건 없이 전체
+  //  돌려줌: { ws, ws2, list, branchTitle } 또는 { msg }
+  async function attendanceSheets(prefix, c) {
+    const { from, to, fb, fu } = c;
+    const dates = [];
+    for (let d = from; d <= to; d = shiftDate(d, 1)) { dates.push(d); if (dates.length > 62) return { msg: '엑셀은 한 번에 62일까지 만들 수 있습니다. 기간을 줄여 주세요.' }; }
+    const jh = (j) => !prefix || jobHit(prefix, j);
+    const nh = (n) => !prefix || nameHit(prefix, n);
+    const [att, otRes] = await Promise.all([fetchRecords(prefix, c), fetchApprovedOt(prefix, c)]);
+    if (att.error || otRes.error) return { msg: errMsg(att.error || otRes.error) };
+    await ensureSched(att.data);
+    const rows = att.data.filter((r) => jh(recJob(r)));
     const otReqs = otRes.data;
     const X = window.XLSX;
-    const fb = $(`${prefix}-branch`).value;
-    const fu = $(`${prefix}-user`).value;
 
     // 대상 직원: 조건에 맞는 재직자 + 기간 중 기록이 있는 사람 (점포 → 이름 순)
     const people = new Map();
-    staff.filter((s) => matchBranch(s.branch_id, fb) && (!fu || s.id === fu) && isWorker(s) && isActive(s.id) && jobHit(prefix, s.job_group_id)).forEach((s) => people.set(s.id, s));
+    staff.filter((s) => matchBranch(s.branch_id, fb) && (!fu || s.id === fu) && isWorker(s) && isActive(s.id) && jh(s.job_group_id)).forEach((s) => people.set(s.id, s));
     rows.forEach((r) => {
       if (!people.has(r.user_id)) people.set(r.user_id, staff.find((s) => s.id === r.user_id) || { id: r.user_id, name: r.profile?.name || '(알 수 없음)', branch_id: r.branch_id });
     });
-    const list = [...people.values()].filter((p) => nameHit(prefix, p.name)).sort((a, b) => branchName(a.branch_id).localeCompare(branchName(b.branch_id), 'ko') || a.name.localeCompare(b.name, 'ko'));
-    if (!list.length) return uiAlert('해당 직원이 없습니다. 조건을 확인하고 [조회]를 누르세요.');
+    const list = [...people.values()].filter((p) => nh(p.name)).sort((a, b) => branchName(a.branch_id).localeCompare(branchName(b.branch_id), 'ko') || a.name.localeCompare(b.name, 'ko'));
+    if (!list.length) return { msg: '해당 직원이 없습니다. 조건을 확인하고 [조회]를 누르세요.' };
     const rec = new Map(rows.map((r) => [`${r.user_id}|${r.work_date}`, r]));
     const otOf = (r) => (r && r.clock_out ? approvedOtMsForRow(r, otReqs) : 0);
 
@@ -2684,12 +2691,7 @@
       });
     });
     const ws2 = makeSheet(X, detail, {});
-
-    const wb = X.utils.book_new();
-    X.utils.book_append_sheet(wb, ws, '근태표');
-    X.utils.book_append_sheet(wb, ws2, '일별 상세');
-    const who = fu ? `_${list.find((p) => p.id === fu)?.name || ''}` : '';
-    X.writeFile(wb, `근태현황_${from}_${to}_${branchTitle}${who}.xlsx`, { compression: true });
+    return { ws, ws2, list, branchTitle };
   }
   $('summary-csv-btn').addEventListener('click', (e) => exportAttendance('p', e.currentTarget));
 
@@ -3681,6 +3683,7 @@
       : '';
     $('purge-ack-wrap').hidden = !early;
     $('purge-ack').checked = false;
+    $('purge-dl').checked = false;
     $('purge-name-hint').textContent = `"${s.name}"`;
     $('purge-name').value = '';
     showError($('purge-error'), '');
@@ -3691,10 +3694,11 @@
     if (!purgeTarget) return;
     const nameOk = $('purge-name').value.trim() === purgeTarget.name;
     const ackOk = $('purge-ack-wrap').hidden || $('purge-ack').checked;
-    $('purge-ok').disabled = !(nameOk && ackOk);
+    $('purge-ok').disabled = !(nameOk && ackOk && $('purge-dl').checked);
   }
   $('purge-name').addEventListener('input', updatePurgeOk);
   $('purge-ack').addEventListener('change', updatePurgeOk);
+  $('purge-dl').addEventListener('change', updatePurgeOk);
   $('purge-cancel').addEventListener('click', () => $('purge-dialog').close());
   $('purge-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -3707,6 +3711,82 @@
     renderRetired();
     uiAlert(`${data.name}님의 정보와 기록(출퇴근 ${data.attendance}건, 초과근무 ${data.overtime}건)을 영구 삭제했습니다.`);
   });
+
+  // ---------------------------------------------------------------
+  //  프로젝트 기록 다운로드 (총괄 매니저 전용, 2026-12-04)
+  //  프로젝트가 끝날 때 기록을 한 파일로 보관: 근태표·일별 상세·초과근무·근태 수정 요청·출퇴근 기록 수정·지원 근무·직원 목록
+  //  승인·등록한 사람은 처리 때 저장한 이름(*_by_name)을 써서 계정이 지워져도 남음. 비밀번호는 넣지 않음.
+  // ---------------------------------------------------------------
+  let arReady = false;
+  async function arOpen() {
+    if (!isHQ()) return;
+    if (!$('ar-to').value) $('ar-to').value = ymd(new Date());
+    if (arReady) return;
+    arReady = true;
+    const { data } = await sb.from('attendance').select('work_date').order('work_date', { ascending: true }).limit(1);
+    if (!$('ar-from').value) $('ar-from').value = data?.[0]?.work_date || ymd(new Date());
+  }
+  const dtx = (x) => (x ? `${ymd(x)} ${hm(x)}` : '');
+  const spanx = (a, b, none = '퇴근 없음') => (a ? `${hm(a)}~${b ? hm(b) : none}` : '');
+  async function exportProject(btn) {
+    if (!isHQ()) return;
+    const c = { from: $('ar-from').value, to: $('ar-to').value, fb: '', fu: '' };
+    if (!c.from || !c.to || c.from > c.to) return uiAlert('시작일과 종료일을 선택하세요.');
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = '만드는 중...';
+    let A; let ot; let fx; let lg; let sp;
+    try {
+      await Promise.all([loadXlsx(), loadBase(true)]);
+      const range = (t, col = 'work_date') => fetchAll(() => sb.from(t).select('*').gte(col, c.from).lte(col, c.to).order(col).order('id'));
+      [A, ot, fx, lg, sp] = await Promise.all([
+        attendanceSheets(null, c),
+        range('overtime_requests'), range('attendance_fix_requests'), range('attendance_logs'),
+        fetchAll(() => sb.from('support_assignments').select('*').lte('start_date', c.to).gte('end_date', c.from).order('start_date').order('id')),
+      ]);
+    } catch (e) { uiAlert(e.message); return; } finally { btn.disabled = false; btn.textContent = label; }
+    const err = [ot, fx, lg, sp].find((r) => r.error);
+    if (err) return uiAlert(errMsg(err.error));
+    if (A.msg && !A.list && !/해당 직원/.test(A.msg)) return uiAlert(A.msg); // 62일 넘음 등
+    const X = window.XLSX;
+    const sMap = new Map(staff.map((s) => [s.id, s]));
+    const who = (id, fallback = '') => sMap.get(id)?.name || fallback || (id ? '(삭제된 계정)' : '');
+    const brOf = (id) => (id == null ? '' : branchName(id));
+    const stat = (s) => OT_STATUS[s]?.[0] || s;
+
+    const otLines = [['날짜', '직원', '점포', '시간', '구분', '사유', '결과', '처리한 사람', '처리 시각', '메모·반려 사유']];
+    ot.data.forEach((o) => otLines.push([o.work_date, who(o.user_id), brOf(o.branch_id), `${hm(o.start_at)}~${hm(o.end_at)}`, o.is_after ? '사후' : '사전',
+      o.reason || '', stat(o.status), o.reviewed_by_name || (o.reviewed_by ? who(o.reviewed_by) : ''), dtx(o.reviewed_at), o.review_note || '']));
+
+    const fxLines = [['날짜', '직원', '점포', '구분', '변경 전', '변경 후', '사유', '결과', '처리한 사람', '처리 시각', '메모·반려 사유']];
+    fx.data.forEach((f) => fxLines.push([f.work_date, who(f.user_id), brOf(f.branch_id), f.kind === 'add' ? '출퇴근 누락 신청' : '근태 수정 요청',
+      f.kind === 'add' ? '' : spanx(f.old_in, f.old_out), spanx(f.req_in, f.req_out), f.reason || '', stat(f.status),
+      f.reviewed_by_name || (f.reviewed_by ? who(f.reviewed_by) : ''), dtx(f.reviewed_at), f.review_note || '']));
+
+    const LOG_KIND = { insert: '추가', update: '수정', delete: '삭제', before: '수정(이력 시작 전)' };
+    const withNote = (s, n) => [s, n ? `비고: ${n}` : ''].filter(Boolean).join(' / ');
+    const lgLines = [['근무일', '직원', '점포', '구분', '변경 전', '변경 후', '수정한 사람', '수정 시각', '비고']];
+    lg.data.forEach((l) => lgLines.push([l.work_date, l.user_name || who(l.user_id), brOf(l.branch_id), LOG_KIND[l.action] || l.action,
+      l.action === 'insert' ? '' : withNote(spanx(l.old_in, l.old_out), l.old_note), l.action === 'delete' ? '' : withNote(spanx(l.new_in, l.new_out), l.new_note),
+      l.changed_by_name || (l.changed_by ? who(l.changed_by) : ''), dtx(l.changed_at), l.via === 'fix_request' ? '근태 수정 요청 승인' : '']));
+
+    const spLines = [['직원', '원소속 점포', '지원 점포', '시작일', '종료일', '메모', '등록한 사람', '등록 시각']];
+    sp.data.forEach((s) => spLines.push([who(s.user_id), brOf(s.from_branch_id), brOf(s.to_branch_id), s.start_date, s.end_date, s.note || '',
+      s.created_by_name || (s.created_by ? who(s.created_by) : ''), dtx(s.created_at)]));
+
+    const roleName = (s) => ROLES.find(([v]) => v === roleOf(s))?.[1] || '';
+    const stLines = [['이름', '아이디', '소속 점포', '권한', '입사일', '상태', '퇴사일']];
+    [...staff].sort((a, b) => brOf(a.branch_id).localeCompare(brOf(b.branch_id), 'ko') || a.name.localeCompare(b.name, 'ko'))
+      .forEach((s) => stLines.push([s.name, loginIdOf(s.email), brOf(s.branch_id), roleName(s), s.hire_date || '',
+        s.deleted_at ? '퇴사' : authStatus.get(s.id)?.banned ? '비활성' : '재직', s.retired_on || (s.deleted_at ? ymd(s.deleted_at) : '')]));
+
+    const wb = X.utils.book_new();
+    if (A.ws) { X.utils.book_append_sheet(wb, A.ws, '근태표'); X.utils.book_append_sheet(wb, A.ws2, '일별 상세'); }
+    else X.utils.book_append_sheet(wb, makeSheet(X, [['기간 안 출퇴근 기록이 없습니다.']], { filter: false }), '근태표');
+    [['초과근무', otLines], ['근태 수정 요청', fxLines], ['출퇴근 기록 수정', lgLines], ['지원 근무', spLines], ['직원 목록', stLines]]
+      .forEach(([n, lines]) => X.utils.book_append_sheet(wb, makeSheet(X, lines, {}), n));
+    X.writeFile(wb, `프로젝트기록_${c.from}_${c.to}.xlsx`, { compression: true });
+  }
+  $('ar-btn').addEventListener('click', (e) => exportProject(e.currentTarget));
 
   $('retired-list').addEventListener('click', (e) => {
     const tr = e.target.closest('tr[data-id]');

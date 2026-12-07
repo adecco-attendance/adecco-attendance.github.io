@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="style.css">
   <!-- 화면 디자인 (2026-11-23, 시안 D): 글꼴 Pretendard + 사이드바 레이아웃. 되돌리려면 아래 두 줄과 design.js 줄을 지우면 됨 -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="design.css?v=20261204o">
+  <link rel="stylesheet" href="design.css?v=20261204p">
 </head>
 <body>
   <div id="config-warning" class="banner" hidden>
@@ -280,6 +280,7 @@
         <button class="subtab feat-job" data-sub="job">직원 분류</button>
         <button class="subtab" data-sub="branches">점포 관리</button>
         <button class="subtab" data-sub="retired">퇴사자 관리<span id="retired-badge" class="ot-badge muted-badge" hidden></span></button>
+        <button class="subtab hq-total" data-sub="archive" hidden>프로젝트 기록</button>
       </div>
 
       <div id="sub-today" class="card" data-group="today">
@@ -626,6 +627,15 @@
         </div>
       </div>
 
+      <div id="sub-archive" class="card" data-group="archive" hidden>
+        <div class="card-head"><h2>프로젝트 기록 다운로드</h2></div>
+        <div class="filters">
+          <label>시작일 <input type="date" id="ar-from"></label>
+          <label>종료일 <input type="date" id="ar-to"></label>
+          <span class="spacer"></span>
+          <button type="button" class="btn primary" id="ar-btn">엑셀 다운로드</button>
+        </div>
+      </div>
       <div id="sub-branches" class="card" data-group="branches" hidden>
         <div class="card-head"><h2>점포 관리</h2></div>
         <div class="branch-add-bar hq-total" hidden><button type="button" class="btn primary" id="branch-add-open">+ 점포 추가</button></div>
@@ -719,6 +729,7 @@
       </div>
       <p id="purge-keep" class="purge-keep" hidden></p>
       <label id="purge-ack-wrap" class="check-label" hidden><input type="checkbox" id="purge-ack"> 보존 기한 전 삭제임을 확인했습니다</label>
+      <label class="check-label"><input type="checkbox" id="purge-dl"> 관리자 메뉴 › 프로젝트 기록에서 기록을 먼저 다운로드했습니다</label>
       <label><span>확인을 위해 이름 <b id="purge-name-hint"></b>을(를) 입력하세요</span><input type="text" id="purge-name" required autocomplete="off"></label>
       <p id="purge-error" class="error" hidden></p>
       <div class="dialog-actions">
@@ -881,7 +892,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js?v=20261202b"></script>
-  <script src="app.js?v=20261204o"></script>
+  <script src="app.js?v=20261204p"></script>
   <script src="design.js?v=20261204n"></script>
 </body>
 </html>
