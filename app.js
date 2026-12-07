@@ -161,8 +161,9 @@
     let box = document.getElementById(`kpi-${tbodyId}`);
     if (!box) {
       box = document.createElement('div'); box.id = `kpi-${tbodyId}`; box.className = 'kpi-row auto';
+      const pv = wrap.closest('.pview'); // 근무현황: 보기(직원별·날짜별)마다 자기 숫자 카드
       const f = wrap.closest('.card')?.querySelector(':scope > form.filters, :scope > div.filters');
-      if (f) f.after(box); else wrap.before(box);
+      if (pv) pv.prepend(box); else if (f) f.after(box); else wrap.before(box);
     }
     box.hidden = !items;
     if (items) box.innerHTML = items.map(([l, v, c]) => `<div class="kpi ${c || ''}"><span>${l}</span><b>${v}</b></div>`).join('');
@@ -351,7 +352,7 @@
       return;
     }
     me = data;
-    adminLoaded = false; otLoaded = false; authStatus = new Map(); baseP = null; homeOnce = false; // 다른 계정으로 다시 로그인한 경우 대비
+    adminLoaded = false; otLoaded = false; authStatus = new Map(); baseP = null; homeOnce = false; workLoaded = false; // 다른 계정으로 다시 로그인한 경우 대비
     setUserLabel();
     // 접속 속도: 서로 기다릴 필요 없는 조회는 한꺼번에 보냄 (서버 왕복 1번 ≈ 0.2초)
     const scopeP = loadMyScope(); // 권역 매니저: 담당 점포
@@ -740,7 +741,7 @@
     t.parentElement.querySelectorAll('[data-sub]').forEach((x) => x.classList.toggle('active', x === t)); // 각 줄이 따로 기억
     document.querySelectorAll('#admin-view [data-group]').forEach((el) => { el.hidden = el.dataset.group !== sub; });
     navRecord(); // 뒤로 가기 기록
-    if (sub === 'today' || sub === 'personal' || sub === 'daily') initAdmin(); // 처음엔 전부 불러오고, 이후엔 조용히 갱신
+    if (sub === 'today' || sub === 'personal') initAdmin(); // 연 탭의 데이터만 불러옴 (처음이면 바로, 이후엔 조용히 갱신)
     if (sub === 'schedule') schOpen();       // 근무 일정
     if (sub === 'overtime') {
       // 이미 한 번 불러왔으면 화면은 그대로 두고 조용히 갱신, 처음이면 바로 조회
@@ -1180,11 +1181,11 @@
     renderMyFix();
     const tbody = $('my-records');
     const error = att.error || ot.error;
-    if (error) { tbody.innerHTML = `<tr><td colspan="7" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
+    if (error) { tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
     const data = att.data;
     myRecs = data;
     const reqs = ot.data;
-    if (!data.length) { tbody.innerHTML = '<tr><td colspan="7" class="empty">기록이 없습니다.</td></tr>'; $('my-summary').textContent = ''; return; }
+    if (!data.length) { tbody.innerHTML = '<tr><td colspan="6" class="empty">기록이 없습니다.</td></tr>'; $('my-summary').textContent = ''; return; }
     await ensureSched(data);
     let regSum = 0;
     let otSum = 0;
@@ -1199,7 +1200,6 @@
         <td>${dateLabel(r.work_date)}</td>
         <td>${hm(r.clock_in)}</td>
         <td>${r.clock_out ? hm(r.clock_out) : '<span class="tag-open">미퇴근</span>'}</td>
-        <td>${fmtDur(reg)}</td>
         <td>${fmtDur(otMs)}${extra >= UNAPPROVED_SHOW_MS ? `<span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}</td>
         <td class="note">${esc(r.note)}${r.updated_at ? ' <span class="edited">(수정됨)</span>' : ''}</td>
         <td>${myFix.some((f) => f.status === 'pending' && f.attendance_id === r.id) ? '<span class="tag-open">수정 요청 중</span>'
@@ -1207,7 +1207,7 @@
           : r.work_date >= shiftDate(today, -7) ? `<button type="button" class="btn small" data-fix="${r.id}">수정 요청</button>` : ''}</td>
       </tr>`;
     }).join('');
-    $('my-summary').textContent = `근무일 ${data.length}일 · 정규 ${fmtDur(regSum)} · 초과근무 ${fmtDur(otSum)} · 총 근무시간 ${fmtDur(regSum + otSum)}`;
+    $('my-summary').textContent = `근무일 ${data.length}일 · 초과근무 ${fmtDur(otSum)} · 총 근무시간 ${fmtDur(regSum + otSum)}`;
   }
 
   // ---------------------------------------------------------------
@@ -1858,8 +1858,8 @@
   // 분류 필터 (개인별은 이미 불러온 기록에서 다시 계산, 일자별·초과근무는 다시 조회)
   ['p', 'd', 'o'].forEach((prefix) => {
     $(`${prefix}-job`).addEventListener('change', () => {
-      if (prefix === 'p') renderStaffSummary();
-      else if (prefix === 'd') loadDaily(true);
+      if (prefix === 'p') { renderStaffSummary(); applyDaily(false); }
+      else if (prefix === 'd') applyDaily(false);
       else loadOvertimeAdmin(true);
     });
   });
@@ -1869,8 +1869,8 @@
     $(`${prefix}-search`).addEventListener('input', () => {
       clearTimeout(searchTimers[prefix]);
       searchTimers[prefix] = setTimeout(() => {
-        if (prefix === 'p') renderStaffSummary();
-        else if (prefix === 'd') loadDaily(true);
+        if (prefix === 'p') { renderStaffSummary(); applyDaily(false); }
+        else if (prefix === 'd') applyDaily(false);
         else loadOvertimeAdmin(true);
       }, 300);
     });
@@ -1878,7 +1878,10 @@
 
   $('o-status').addEventListener('change', () => loadOvertimeAdmin());
   ['p', 'd', 'o'].forEach((prefix) => {
-    $(`${prefix}-branch`).addEventListener('change', () => { fillUserSelect(prefix); loaders[prefix](); });
+    $(`${prefix}-branch`).addEventListener('change', () => {
+      if (prefix !== 'o' && isHQ() && $(`${prefix}-branch`).value) localStorage.setItem(PICK_KEY, $(`${prefix}-branch`).value);
+      fillUserSelect(prefix); loaders[prefix]();
+    });
     $(`${prefix}-user`).addEventListener('change', loaders[prefix]);
     $(`${prefix}-month`).addEventListener('change', () => {
       if (!$(`${prefix}-month`).value) return;
@@ -1891,10 +1894,11 @@
   });
 
   // quiet: 표를 "불러오는 중"으로 비우지 않고 결과가 오면 바로 바꿈 (탭 전환용)
+  // 지금 열려 있는 작은 탭의 데이터만 받음 (2026-12-07: 보지 않는 탭까지 미리 받지 않음 → 다른 탭은 열 때 받음)
   function reloadRecords(quiet = false) {
-    loadPersonal(quiet);
-    loadDaily(quiet);
-    loadTodaySummary();
+    const sub = document.querySelector('#admin-view .subtabs[data-for="admin"] .subtab.active')?.dataset.sub;
+    if (sub === 'today') loadTodaySummary();
+    if (sub === 'personal') loadWork(quiet);
     loadOtBadge();
   }
 
@@ -1921,11 +1925,12 @@
       // 처음 한 번: 점포·직원을 동시에 받아온 뒤 기록 조회 (느린 계정 상태는 기다리지 않음)
       await loadBase();
       fillUserSelects(); // 점포 이름이 들어간 선택 목록을 다시 채움
+      defaultPick(); // 총괄: 마지막으로 본 점포(처음이면 첫 점포)로 시작
       adminLoaded = true;
       reloadRecords();
       loadAuthStatus().then(() => {
         // 비활성 직원이 있으면 오늘 현황·개인별 현황에서 빼도록 다시 그림
-        if ([...authStatus.values()].some((u) => u.banned)) { loadTodaySummary(); renderStaffSummary(); }
+        if ([...authStatus.values()].some((u) => u.banned)) { loadTodaySummary(); if (workLoaded) renderStaffSummary(); }
       });
       return;
     }
@@ -2230,12 +2235,15 @@
     ensureAdminDefaults();
     const today = ymd(new Date());
     const from = homeFix.reduce((a, f) => (f.work_date < a ? f.work_date : a), shiftDate(today, -7));
-    $('d-month').value = ''; $('d-from').value = from; $('d-to').value = today;
+    $('p-month').value = ''; $('p-from').value = from; $('p-to').value = today;
+    // 총괄은 점포를 골라야 조회 → 가장 최근 요청의 점포로 열기
+    if (isHQ() && homeFix[0]?.branch_id && !$('p-user').value) { $('p-branch').value = String(homeFix[0].branch_id); fillUserSelect('p'); }
     dailyFixOnly = true;
+    setWorkView('daily'); // 근무현황의 날짜별 보기
     const t = document.querySelector('.topbar .tab[data-view="admin"]');
     if (!t.classList.contains('active')) t.click();
-    const sub = document.querySelector('#admin-view .subtabs[data-for="admin"] [data-sub="daily"]');
-    if (sub.classList.contains('active')) loadDaily(); else sub.click();
+    const sub = document.querySelector('#admin-view .subtabs[data-for="admin"] [data-sub="personal"]');
+    if (sub.classList.contains('active')) loadWork(); else sub.click();
     window.scrollTo(0, 0);
   }
   function fetchFixes(prefix) {
@@ -2253,6 +2261,24 @@
 
   // 필터 조건으로 출퇴근 기록 조회 (1,000건 넘어도 전부)
   //  c: 조건을 직접 줄 때 (프로젝트 기록 다운로드), 없으면 그 화면(prefix)의 조회 칸
+  // 총괄 매니저: 개인별·일자별은 점포(또는 직원)를 골라야 조회 — 전 점포 기록을 통째로 받지 않음 (2026-12-07, 직원 수천 명 대비)
+  //  '전체'는 엑셀 다운로드에만 씀. 권역 매니저(담당 점포만)·슈퍼바이저(1곳)는 그대로
+  const PICK_KEY = 'admBranch';
+  const needPick = (prefix) => isHQ() && !$(`${prefix}-branch`).value && !$(`${prefix}-user`).value;
+  function pickMsg(prefix) {
+    const id = prefix === 'p' ? 'staff-summary' : 'admin-records';
+    kpiFill(id, null);
+    $(id).innerHTML = `<tr><td colspan="${prefix === 'p' ? 8 : 7}" class="empty">점포를 선택하세요.</td></tr>`;
+    if (prefix === 'd') { $('d-tools').hidden = true; $('admin-summary').textContent = ''; }
+  }
+  function defaultPick() {
+    if (!isHQ()) return;
+    const act = branches.filter((b) => b.is_active);
+    const saved = localStorage.getItem(PICK_KEY);
+    const pick = act.find((b) => String(b.id) === saved) || act[0];
+    if (!pick) return;
+    ['p', 'd'].forEach((px) => { if (!$(`${px}-branch`).value && !$(`${px}-user`).value) { $(`${px}-branch`).value = String(pick.id); fillUserSelect(px); } });
+  }
   const condOf = (prefix) => ({ from: $(`${prefix}-from`).value, to: $(`${prefix}-to`).value, fb: $(`${prefix}-branch`).value, fu: $(`${prefix}-user`).value });
   function fetchRecords(prefix, c = condOf(prefix)) {
     const { fb, fu, from, to } = c;
@@ -2270,11 +2296,12 @@
 
   // 기간 안의 승인된 초과근무 (자정 넘김 대비 하루 앞까지)
   function fetchApprovedOt(prefix, c = condOf(prefix)) {
-    const { fu, from, to } = c;
+    const { fb, fu, from, to } = c;
     return fetchAll(() => {
       let q = sb.from('overtime_requests').select('*').eq('status', 'approved')
         .gte('work_date', shiftDate(from, -1)).lte('work_date', to).order('id');
       if (fu) q = q.eq('user_id', fu);
+      else if (fb && fb !== 'none') q = q.eq('branch_id', fb); // 출퇴근 기록과 같은 근무 점포(지원 포함) 기준 — 다른 점포 초과근무까지 받지 않음
       return q;
     });
   }
@@ -2298,48 +2325,64 @@
     td.parentElement.classList.toggle('open');
   }));
   let pLimit = PAGE;
-  async function loadPersonal(quiet = false) {
+  // ---- 근무현황 조회 (2026-12-07 개인별·일자별 합침) ----
+  //  조회 조건은 근무현황 위쪽(p-*) 하나. 기록·초과근무·근무 일정을 한 번만 받아 직원별·날짜별 보기가 같이 씀.
+  //  날짜별 보기 코드는 예전 일자별 조건(d-*)을 읽으므로 syncPD()로 p-* 값을 복사해 둠 (#sub-daily는 숨긴 채 보관)
+  let workAtt = []; let workFx = []; let workLg = []; let workLoaded = false; let workSeq = 0;
+  const pOpen = new Set(); // 직원별 보기에서 날짜별 기록을 펼친 직원
+  function syncPD() {
+    ['month', 'from', 'to'].forEach((k) => { $(`d-${k}`).value = $(`p-${k}`).value; });
+    if ($('d-branch').value !== $('p-branch').value) { $('d-branch').value = $('p-branch').value; fillUserSelect('d'); }
+    $('d-user').value = $('p-user').value;
+    if ($('d-job') && $('p-job')) $('d-job').value = $('p-job').value;
+    $('d-search').value = $('p-search').value;
+  }
+  // 받아 둔 기록으로 날짜별 보기 데이터를 다시 만듦 (이름 검색·분류는 서버 조회 없이)
+  function applyDaily(reset) {
+    syncPD();
+    if (needPick('p')) return pickMsg('d');
+    dailyRows = workAtt.filter((r) => nameHit('d', r.profile?.name) && jobHit('d', recJob(r)));
+    dailyOt = personalOt;
+    dailyFix = workFx.filter((f) => nameHit('d', f.profile?.name)); // 대기 중인 근태 수정 요청
+    dailyLogs = workLg.filter((l) => nameHit('d', l.user_name));
+    if (reset) { dayOpen = new Set(dailyRows.length ? [dailyRows[0].work_date] : []); dayLimit.clear(); } // 새로 조회: 가장 최근 날짜만 펼침
+    renderDaily();
+  }
+  async function loadWork(quiet = false) {
+    syncPD();
     if (!$('p-from').value || !$('p-to').value) return;
-    if (quiet !== true) pLimit = PAGE; // (change 이벤트로 불리면 quiet에 이벤트 객체가 들어옴 → 새 조회로 취급)
-    const seq = ++personalSeq;
-    if (!quiet) $('staff-summary').innerHTML = '<tr><td colspan="9" class="empty">불러오는 중...</td></tr>';
-    const [att, ot] = await Promise.all([fetchRecords('p'), fetchApprovedOt('p')]);
+    if (quiet !== true) { pLimit = PAGE; pOpen.clear(); } // (change 이벤트로 불리면 quiet에 이벤트 객체가 들어옴 → 새 조회로 취급)
+    const seq = ++workSeq;
+    if (needPick('p')) { workAtt = []; workFx = []; workLg = []; personalRows = []; personalOt = []; dailyRows = []; dailyOt = []; dailyFix = []; dailyLogs = []; pickMsg('p'); pickMsg('d'); return; }
+    if (quiet !== true || !workLoaded) {
+      $('staff-summary').innerHTML = '<tr><td colspan="8" class="empty">불러오는 중...</td></tr>';
+      $('admin-records').innerHTML = '<tr><td colspan="7" class="empty">불러오는 중...</td></tr>';
+    }
+    const [att, ot, fx, lg] = await Promise.all([fetchRecords('p'), fetchApprovedOt('p'), fetchFixes('d'), fetchLogs()]);
     if (!att.error) await ensureSched(att.data); // 정규 근무 계산용 근무 일정
-    if (seq !== personalSeq) return; // 그 사이 조건이 바뀌어 새 조회가 시작됨 → 이전 결과는 버림
+    if (seq !== workSeq) return; // 그 사이 조건이 바뀌어 새 조회가 시작됨 → 이전 결과는 버림
     const error = att.error || ot.error;
-    if (error) { $('staff-summary').innerHTML = `<tr><td colspan="9" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
+    if (error) {
+      $('staff-summary').innerHTML = `<tr><td colspan="8" class="empty">${esc(errMsg(error))}</td></tr>`;
+      $('admin-records').innerHTML = `<tr><td colspan="7" class="empty">${esc(errMsg(error))}</td></tr>`;
+      return;
+    }
+    workAtt = att.data; workFx = fx.error ? [] : fx.data; workLg = lg.error ? [] : lg.data;
     personalRows = att.data;
     personalOt = ot.data;
     renderStaffSummary();
+    applyDaily(quiet !== true || !workLoaded);
+    workLoaded = true;
   }
-
-  // ---- 일자별 근무현황 조회 (일자별로 묶어서 표시) ----
+  const loadPersonal = (q) => loadWork(q);
+  const loadDaily = (q) => loadWork(q);
+  // ---- 날짜별 보기 (예전 일자별 근무현황) ----
   let dailyRows = [];
   let dailyOt = [];
   let dailyFix = [];
   let dailyFixOnly = false;
   let dailyLogs = []; // 출퇴근 기록 수정 이력 (DB 24절 attendance_logs) — 기록 줄 아래 펼침 (2026-12-04 사용자: 수정 이력 창 대신 일자별에 통합)
   const logOpen = new Set();
-  let dailySeq = 0;
-  async function loadDaily(quiet = false) {
-    if (!$('d-from').value || !$('d-to').value) return;
-    const seq = ++dailySeq;
-    const tbody = $('admin-records');
-    if (!quiet) tbody.innerHTML = '<tr><td colspan="8" class="empty">불러오는 중...</td></tr>';
-    const [att, ot, fx, lg] = await Promise.all([fetchRecords('d'), fetchApprovedOt('d'), fetchFixes('d'), fetchLogs()]);
-    if (!att.error) await ensureSched(att.data); // 정규 근무 계산용 근무 일정
-    if (seq !== dailySeq) return;
-    const error = att.error || ot.error;
-    if (error) { tbody.innerHTML = `<tr><td colspan="8" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
-    const data = att.data.filter((r) => nameHit('d', r.profile?.name) && jobHit('d', recJob(r)));
-    dailyRows = data;
-    dailyOt = ot.data;
-    dailyFix = fx.error ? [] : fx.data.filter((f) => nameHit('d', f.profile?.name)); // 대기 중인 기록 수정 요청
-    dailyLogs = lg.error ? [] : lg.data.filter((l) => nameHit('d', l.user_name));
-    if (quiet !== true) { dayOpen = new Set(data.length ? [data[0].work_date] : []); dayLimit.clear(); } // 새로 조회: 가장 최근 날짜만 펼침
-    renderDaily();
-  }
-
   // 조회 조건(기간·점포·직원)의 수정 이력. 최근 것부터
   function fetchLogs() {
     const from = $('d-from').value; const to = $('d-to').value; const fb = $('d-branch').value; const fu = $('d-user').value;
@@ -2364,8 +2407,8 @@
     if ((l.old_note || '') !== (l.new_note || '')) parts.push(`비고 <b>${esc(l.new_note || '삭제')}</b>`);
     return parts.join(' · ') || '수정';
   }
-  const logRowHtml = (l) => `<tr class="log-row"><td colspan="8"><div class="logline"><span class="lg-t">${logText(l)}</span><span class="lg-w">${logWho(l)}</span></div></td></tr>`;
-  const logDelRow = (l) => `<tr class="log-del"><td colspan="8"><div class="logline"><span class="lg-t"><b>${esc(l.user_name || '')}</b> ${l.old_in ? hm(l.old_in) : ''}~${l.old_out ? hm(l.old_out) : '퇴근 없음'} <i class="lg-badge del">삭제됨</i></span><span class="lg-w">${logWho(l)}</span></div></td></tr>`;
+  const logRowHtml = (l) => `<tr class="log-row"><td colspan="7"><div class="logline"><span class="lg-t">${logText(l)}</span><span class="lg-w">${logWho(l)}</span></div></td></tr>`;
+  const logDelRow = (l) => `<tr class="log-del"><td colspan="7"><div class="logline"><span class="lg-t"><b>${esc(l.user_name || '')}</b> ${l.old_in ? hm(l.old_in) : ''}~${l.old_out ? hm(l.old_out) : '퇴근 없음'} <i class="lg-badge del">삭제됨</i></span><span class="lg-w">${logWho(l)}</span></div></td></tr>`;
 
   // 날짜별 접기 상태: 펼친 날짜, 날짜별로 보여 줄 인원 수
   let dayOpen = new Set();
@@ -2374,7 +2417,7 @@
   // 기록 수정 요청 줄 (해당 기록 바로 아래, 기록 추가 요청은 그 날짜 묶음 끝)
   const fixReqRow = (f) => {
     const self = noSelf() && f.user_id === me.id;
-    return `<tr class="fix-req"><td colspan="8"><div class="fixreq">
+    return `<tr class="fix-req"><td colspan="7"><div class="fixreq">
       <i class="hkind fix">${f.kind === 'add' ? '출퇴근 누락 신청' : '수정 요청'}</i>
       ${f.kind === 'add' ? `<b>${esc(f.profile?.name || '')}</b><span class="muted small">${esc(f.branch?.name || '미지정')}</span>` : ''}
       <span class="fixreq-t">${f.kind === 'add' ? '' : `${hm(f.old_in)}~${f.old_out ? hm(f.old_out) : '퇴근 없음'} → `}<b>${hm(f.req_in)}~${hm(f.req_out)}</b> · ${esc(f.reason || '')}</span>
@@ -2382,6 +2425,7 @@
     </div></td></tr>`;
   };
   function renderDaily() {
+    if (needPick('d')) return pickMsg('d');
     const tbody = $('admin-records');
     const fixByAtt = new Map(dailyFix.filter((f) => f.kind === 'modify' && f.attendance_id).map((f) => [f.attendance_id, f]));
     const fixAdds = dailyFix.filter((f) => f.kind === 'add');
@@ -2393,7 +2437,7 @@
     if (!nFix) dailyFixOnly = false;
     const data = dailyFixOnly ? dailyRows.filter((r) => fixByAtt.has(r.id)) : dailyRows; // '수정 요청' 숫자 카드를 누르면 요청 있는 기록만
     $('d-tools').hidden = !data.length;
-    if (!data.length && !fixAdds.length && !dels.length) { tbody.innerHTML = `<tr><td colspan="8" class="empty">${nameQ('d') ? `"${esc(nameQ('d'))}" 이름의 기록이 없습니다.` : '기록이 없습니다.'}</td></tr>`; kpiFill('admin-records', null); $('admin-summary').textContent = ''; return; }
+    if (!data.length && !fixAdds.length && !dels.length) { tbody.innerHTML = `<tr><td colspan="7" class="empty">${nameQ('d') ? `"${esc(nameQ('d'))}" 이름의 기록이 없습니다.` : '기록이 없습니다.'}</td></tr>`; kpiFill('admin-records', null); $('admin-summary').textContent = ''; return; }
     const workMs = (r) => regularMs(r) + approvedOtMsForRow(r, dailyOt);
 
     // 날짜별 그룹 (data는 날짜 내림차순, 같은 날은 출근 빠른 순) + 기록 추가 요청만 있는 날짜
@@ -2419,7 +2463,7 @@
       const gFix = g.rows.filter((r) => fixByAtt.has(r.id)).length + g.adds.length;
       const isOpen = dailyFixOnly || dayOpen.has(g.date);
       const head = `
-      <tr class="day-head${isOpen ? ' open' : ''}" data-day="${g.date}"><td colspan="8"><span class="day-caret">▸</span>${dateLabel(g.date)}
+      <tr class="day-head${isOpen ? ' open' : ''}" data-day="${g.date}"><td colspan="7"><span class="day-caret">▸</span>${dateLabel(g.date)}
         <span class="day-meta">출근 ${g.rows.length}명${open ? ` · 미퇴근 ${open}건` : ''} · 근무시간 합계 ${fmtDur(total)}</span>${isClosed(g.date) ? ` ${CLOSED_TAG}` : ''}${gFix ? ` <i class="hkind fix">수정 요청 ${gFix}건</i>` : ''}</td></tr>`;
       if (!isOpen) return head;
       const lim = dayLimit.get(g.date) || PAGE;
@@ -2436,7 +2480,6 @@
         <td>${avName(r.profile?.name)}${r.home_branch_id && r.home_branch_id !== r.branch_id ? `<span class="tag-support">지원 · ${esc(branchName(r.home_branch_id))} 소속</span>` : ''}</td>
         <td>${hm(r.clock_in)}${r.in_dist_m != null ? `<span class="dist">${r.in_dist_m}m</span>` : ''}</td>
         <td>${r.clock_out ? hm(r.clock_out) + (r.out_dist_m != null ? `<span class="dist">${r.out_dist_m}m</span>` : '') : '<span class="tag-open">미퇴근</span>'}</td>
-        <td>${fmtDur(regularMs(r))}</td>
         <td>${fmtDur(approvedOtMsForRow(r, dailyOt))}${extra >= UNAPPROVED_SHOW_MS ? `<span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}</td>
         <td class="note">${esc(r.note)}</td>
         <td class="rec-act">${badge}${closed ? CLOSED_TAG : noSelf() && r.user_id === me.id ? '<span class="muted small">매니저 처리</span>' : `<button class="btn small" data-edit="${r.id}">수정</button>`}</td>
@@ -2444,13 +2487,13 @@
           `${hm(r.clock_in)} ~ ${r.clock_out ? hm(r.clock_out) : '<span class="tag-open">미퇴근</span>'}${r.clock_out ? ` · <b>${fmtDur(workMs(r))}</b>` : ''}${extra >= UNAPPROVED_SHOW_MS ? ` <span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}`,
           `${badge}${closed ? CLOSED_TAG : canEdit ? `<button class="btn small" data-edit="${r.id}">수정</button>` : ''}`)}
       </tr>${lOpen ? logs.map(logRowHtml).join('') : ''}${fixByAtt.has(r.id) ? fixReqRow(fixByAtt.get(r.id)) : ''}`;
-      }).join('') + moreRow(`d:${g.date}`, Math.min(lim, g.rows.length), g.rows.length, 8, '명') + g.adds.map(fixReqRow).join('') + (g.dels || []).map(logDelRow).join('');
+      }).join('') + moreRow(`d:${g.date}`, Math.min(lim, g.rows.length), g.rows.length, 7, '명') + g.adds.map(fixReqRow).join('') + (g.dels || []).map(logDelRow).join('');
     }).join('');
     const total = data.reduce((s, r) => s + workMs(r), 0);
     const open = data.filter((r) => !r.clock_out).length;
     kpiFill('admin-records', [['총 근무시간', fmtDur(total), 'main'], ['기간', `${groups.length}일`], ['출근 기록', `${data.length.toLocaleString()}건`], ['미퇴근', `${open}건`, open ? 'warn' : ''],
       ['수정 요청', `${nFix}건`, `fixk${nFix ? ' has' : ''}${dailyFixOnly ? ' on' : ''}`]]);
-    $('admin-summary').textContent = `${groups.length}일 · ${data.length.toLocaleString()}건 · 총 근무시간 ${fmtDur(total)}(정규+승인 초과)${open ? ` · 미퇴근 ${open}건` : ''}`;
+    $('admin-summary').textContent = `${groups.length}일 · ${data.length.toLocaleString()}건 · 총 근무시간 ${fmtDur(total)}${open ? ` · 미퇴근 ${open}건` : ''}`;
   }
   // 날짜 줄 누르면 펼침/접기, 날짜 안 [더 보기]
   $('admin-records').addEventListener('click', async (e) => {
@@ -2491,7 +2534,7 @@
     // 기록이 없는 직원도 0일로 표시
     const blank = () => ({ branches: new Set(), days: 0, reg: 0, ot: 0, total: 0, doneDays: 0, open: 0, edited: 0 });
     staff.filter((s) => matchBranch(s.branch_id, fb) && (!fu || s.id === fu) && isWorker(s) && isActive(s.id) && jobHit('p', s.job_group_id)).forEach((s) => {
-      map.set(s.id, { name: s.name, homeBranch: s.branch_id, ...blank() });
+      map.set(s.id, { uid: s.id, name: s.name, homeBranch: s.branch_id, ...blank() });
     });
     personalRows.forEach((r) => {
       if (!jobHit('p', recJob(r))) return;
@@ -2499,7 +2542,7 @@
       if (who && !isWorker(who)) return; // 매니저(예전 기록이 있어도)는 개인별 현황에서 제외
       let e = map.get(r.user_id);
       if (!e) {
-        e = { name: r.profile?.name || '(알 수 없음)', homeBranch: null, ...blank() };
+        e = { uid: r.user_id, name: r.profile?.name || '(알 수 없음)', homeBranch: null, ...blank() };
         map.set(r.user_id, e);
       }
       e.branches.add(r.branch?.name || '미지정');
@@ -2522,38 +2565,70 @@
   }
 
   function renderStaffSummary() {
+    if (needPick('p')) return pickMsg('p');
     summaryRows = buildStaffSummary();
     const tbody = $('staff-summary');
-    if (!summaryRows.length) { kpiFill('staff-summary', null); tbody.innerHTML = '<tr><td colspan="9" class="empty">해당 직원이 없습니다.</td></tr>'; return; }
+    if (!summaryRows.length) { kpiFill('staff-summary', null); tbody.innerHTML = '<tr><td colspan="8" class="empty">해당 직원이 없습니다.</td></tr>'; return; }
     const sum = summaryRows.reduce((s, e) => ({
       days: s.days + e.days, reg: s.reg + e.reg, ot: s.ot + e.ot, total: s.total + e.total, open: s.open + e.open, edited: s.edited + e.edited,
     }), { days: 0, reg: 0, ot: 0, total: 0, open: 0, edited: 0 });
-    kpiFill('staff-summary', [['총 근무시간', fmtDur(sum.total), 'main'], ['직원', `${summaryRows.length}명`], ['근무일', `${sum.days}일`], ['정규 근무', fmtDur(sum.reg)], ['초과근무(승인)', fmtDur(sum.ot)], ['미퇴근', `${sum.open}건`, sum.open ? 'warn' : '']]);
+    kpiFill('staff-summary', [['총 근무시간', fmtDur(sum.total), 'main'], ['직원', `${summaryRows.length}명`], ['근무일', `${sum.days}일`],['초과근무(승인)', fmtDur(sum.ot)], ['미퇴근', `${sum.open}건`, sum.open ? 'warn' : '']]);
     // 합계는 맨 위에 고정 (일부만 보여도 전체 합계가 바로 보이도록)
     tbody.innerHTML = `
       <tr class="total top rec">
         <td>합계</td><td>${summaryRows.length}명</td>
-        <td class="num">${sum.days}일</td><td class="num">${fmtDur(sum.reg)}</td><td class="num">${fmtDur(sum.ot)}</td>
+        <td class="num">${sum.days}일</td><td class="num">${fmtDur(sum.ot)}</td>
         <td class="num">${fmtDur(sum.total)}</td><td></td>
         <td class="num">${sum.open ? `${sum.open}건` : '-'}</td><td class="num">${sum.edited ? `${sum.edited}건` : '-'}</td>
         ${mSum(`<b>합계</b><span class="ms-sub">${summaryRows.length}명 · ${sum.days}일</span>`,
-          `총 <b>${fmtDur(sum.total)}</b> <span class="muted">(정규 ${fmtDur(sum.reg)} + 초과 ${fmtDur(sum.ot)})</span>${sum.open ? ` · <span class="tag-open">미퇴근 ${sum.open}건</span>` : ''}`)}
+          `총 <b>${fmtDur(sum.total)}</b> <span class="muted">(초과 ${fmtDur(sum.ot)} 포함)</span>${sum.open ? ` · <span class="tag-open">미퇴근 ${sum.open}건</span>` : ''}`)}
       </tr>` + summaryRows.slice(0, pLimit).map((e) => `
-      <tr class="rec ${e.days ? '' : 'zero'}">
+      <tr class="rec ${e.days ? '' : 'zero'}${pOpen.has(e.uid) ? ' pd-open' : ''}">
         <td>${esc(e.branchLabel)}</td>
         <td>${avName(e.name)}</td>
-        <td class="num">${e.days}일</td>
-        <td class="num">${fmtDur(e.reg)}</td>
+        <td class="num">${pdBtn(e)}</td>
         <td class="num">${fmtDur(e.ot)}</td>
         <td class="num"><b>${fmtDur(e.total)}</b></td>
         <td class="num">${fmtDur(e.avg)}</td>
         <td class="num">${e.open ? `<span class="tag-open">${e.open}건</span>` : '-'}</td>
         <td class="num">${e.edited ? `${e.edited}건` : '-'}</td>
         ${mSum(`<b>${esc(e.name)}</b><span class="ms-sub">${esc(e.branchLabel)}</span>`,
-          `${e.days}일 · 총 <b>${fmtDur(e.total)}</b>${e.open ? ` · <span class="tag-open">미퇴근 ${e.open}건</span>` : ''}`)}
-      </tr>`).join('') + moreRow('p', Math.min(pLimit, summaryRows.length), summaryRows.length, 9, '명');
+          `${pdBtn(e)} · 총 <b>${fmtDur(e.total)}</b>${e.open ? ` · <span class="tag-open">미퇴근 ${e.open}건</span>` : ''}`)}
+      </tr>${pOpen.has(e.uid) ? pDaysRow(e.uid) : ''}`).join('') + moreRow('p', Math.min(pLimit, summaryRows.length), summaryRows.length, 8, '명');
   }
+  // 직원별 보기: 근무일 [N일 ▾]을 누르면 그 직원의 날짜별 출근·퇴근 기록을 바로 아래에 펼침 (이미 받은 기록으로, 서버 조회 없음)
+  const pdBtn = (e) => (e.days ? `<button type="button" class="pd-btn${pOpen.has(e.uid) ? ' on' : ''}" data-pdays="${e.uid}">${e.days}일<i>▾</i></button>` : '0일');
+  function pDaysRow(uid) {
+    const recs = personalRows.filter((r) => r.user_id === uid && jobHit('p', recJob(r)))
+      .sort((a, b) => a.work_date.localeCompare(b.work_date) || String(a.clock_in).localeCompare(String(b.clock_in)));
+    const body = recs.map((r) => {
+      const ot = r.clock_out ? approvedOtMsForRow(r, personalOt) : 0;
+      const extra = r.clock_out ? unapprovedMsForRow(r, personalOt) : 0;
+      const act = isClosed(r.work_date) ? CLOSED_TAG : noSelf() && r.user_id === me.id ? '' : `<button type="button" class="btn small" data-pedit="${r.id}">수정</button>`;
+      return `<div class="pday">
+        <b class="pd-d">${dateLabel(r.work_date)}</b>
+        <span class="pd-t">${hm(r.clock_in)} ~ ${r.clock_out ? hm(r.clock_out) : '<span class="tag-open">미퇴근</span>'}</span>
+        <span class="pd-h">${ot ? `초과 ${fmtDur(ot)}` : ''}${extra >= UNAPPROVED_SHOW_MS ? ` <span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}${r.home_branch_id && r.home_branch_id !== r.branch_id ? ` <span class="tag-support">지원 · ${esc(r.branch?.name || '')}</span>` : ''}</span>
+        <span class="pd-a">${act}</span>
+      </div>`;
+    }).join('');
+    return `<tr class="p-days"><td colspan="8"><div class="pdays">${body || '<p class="muted small">기록이 없습니다.</p>'}</div></td></tr>`;
+  }
+  // 근무현황 보기 전환: 직원별 / 날짜별 (마지막으로 고른 보기를 기억)
+  function setWorkView(v) {
+    const view = v === 'daily' ? 'daily' : 'staff';
+    localStorage.setItem('workView', view);
+    document.querySelectorAll('.pv-btn').forEach((b) => b.classList.toggle('active', b.dataset.pv === view));
+    $('pv-staff').hidden = view !== 'staff';
+    $('pv-daily').hidden = view !== 'daily';
+  }
+  document.querySelectorAll('.pv-btn').forEach((b) => b.addEventListener('click', () => setWorkView(b.dataset.pv)));
+  setWorkView(localStorage.getItem('workView'));
   $('staff-summary').addEventListener('click', (e) => {
+    const pd = e.target.closest('[data-pdays]');
+    if (pd) { const uid = pd.dataset.pdays; if (pOpen.has(uid)) pOpen.delete(uid); else pOpen.add(uid); renderStaffSummary(); return; }
+    const pe = e.target.closest('[data-pedit]');
+    if (pe) { openEdit(personalRows.find((r) => String(r.id) === pe.dataset.pedit)); return; }
     if (e.target.closest('[data-more]')) { pLimit += PAGE; renderStaffSummary(); }
     else if (e.target.closest('[data-more-all]')) { pLimit = Infinity; renderStaffSummary(); }
   });
@@ -2564,7 +2639,7 @@
   const hmDur = (ms) => { const m = Math.max(0, Math.floor(ms / 60000)); return `${Math.floor(m / 60)}시간 ${String(m % 60).padStart(2, '0')}분`; };
   const hours1 = (ms) => Math.round(ms / 360000) / 10; // 시간 단위, 소수 1자리
   const wdOf = (d) => weekdayFmt.format(new Date(`${d}T12:00:00+09:00`));
-  // 휴게시간 (근로기준법 제54조 기준): 정규시간 안 근무가 8시간 이상 → 1시간, 4시간 이상 → 30분
+  // 휴게시간 (근로기준법 제54조 기준): 정규시간 안 근무가 8시간 이상 → 1시간, 4시간 이상 → 30분 — 근태표 시트에서만 씀
   const breakMs = (regMs) => (regMs >= 8 * 3600000 ? 3600000 : regMs >= 4 * 3600000 ? 1800000 : 0);
   const workRegMs = (r) => { const reg = regularMs(r); return reg - breakMs(reg); }; // 소정근로 = 정규 근무 − 휴게
 
@@ -2614,7 +2689,7 @@
     const JG = FEATURE_JOB_GROUPS; // 분류 칸 포함 여부
     const FIX = ['순번', '성명', '점포명', '입사일', ...(JG ? ['분류'] : []), '구분'];
     const blankFix = FIX.slice(0, -1).map(() => '');
-    const SUM = ['근무일', '소정근로(시간)', '연장(시간)', '총(시간)'];
+    const SUM = ['근무일', '소정근로(시간)', '연장(시간)', '총(시간)']; // 근태표 시트는 원래대로 (2026-12-07 사용자, 일별 상세만 소정근로·휴게 뺌)
     const nF = FIX.length;
     const nD = dates.length;
     const nC = nF + nD + SUM.length;
@@ -2683,14 +2758,13 @@
     ws['!rows'] = [{ hpt: 26 }];
 
     // ===== 시트2: 일별 상세 (직원 × 날짜, 기록 없는 날은 빈칸) =====
-    const detail = [['이름', '점포', ...(JG ? ['분류'] : []), '날짜', '요일', '근무 시작', '근무 종료', '출근', '퇴근', '휴게시간', '소정근로시간', '연장근로시간(승인)', '총 근무시간', '미승인 초과', '비고']];
+    const detail = [['이름', '점포', ...(JG ? ['분류'] : []), '날짜', '요일', '근무 시작', '근무 종료', '출근', '퇴근', '연장근로시간(승인)', '총 근무시간', '미승인 초과', '비고']];
     list.forEach((p) => {
       dates.forEach((d) => {
         const r = rec.get(`${p.id}|${d}`);
-        if (!r) { detail.push([p.name, branchName(p.branch_id), ...(JG ? [jobName(p.job_group_id)] : []), d, wdOf(d), '', '', '', '', '', '', '', '', '', '']); return; }
+        if (!r) { detail.push([p.name, branchName(p.branch_id), ...(JG ? [jobName(p.job_group_id)] : []), d, wdOf(d), '', '', '', '', '', '', '', '']); return; }
         const hrs = hoursFor(r.user_id, d);
-        const brk = breakMs(regularMs(r));
-        const reg = workRegMs(r);
+        const reg = regularMs(r);
         const ot = otOf(r);
         const extra = r.clock_out ? unapprovedMsForRow(r, otReqs) : 0;
         const memo = [
@@ -2699,7 +2773,7 @@
         ].filter(Boolean).join(' / ');
         detail.push([p.name, r.branch?.name || branchName(r.branch_id), ...(JG ? [jobName(recJob(r))] : []), d, wdOf(d), tmLabel(hrs.start), tmLabel(hrs.end),
           hm(r.clock_in), r.clock_out ? hm(r.clock_out) : '미퇴근',
-          r.clock_out ? hmDur(brk) : '', r.clock_out ? hmDur(reg) : '', r.clock_out ? hmDur(ot) : '', r.clock_out ? hmDur(reg + ot) : '',
+          r.clock_out ? hmDur(ot) : '', r.clock_out ? hmDur(reg + ot) : '',
           extra >= UNAPPROVED_SHOW_MS ? hmDur(extra) : '', memo]);
       });
     });
@@ -2881,8 +2955,7 @@
     if (error) { uiAlert(errMsg(error)); tr.querySelectorAll('button').forEach((b) => { b.disabled = false; }); return; }
     // 조용히 갱신: 펼쳐 둔 목록(더 보기)·날짜 접기 상태를 유지
     loadOvertimeAdmin(true);
-    loadPersonal(true);
-    loadDaily(true);
+    loadWork(true);
   });
   $('ot-list').addEventListener('click', (e) => {
     if (e.target.closest('[data-more]')) { oLimit += PAGE; renderOvertimeAdmin(); }

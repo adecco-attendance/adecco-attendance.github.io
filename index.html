@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="style.css">
   <!-- 화면 디자인 (2026-11-23, 시안 D): 글꼴 Pretendard + 사이드바 레이아웃. 되돌리려면 아래 두 줄과 design.js 줄을 지우면 됨 -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="design.css?v=20261207b">
+  <link rel="stylesheet" href="design.css?v=20261207c">
 </head>
 <body>
   <div id="config-warning" class="banner" hidden>
@@ -134,7 +134,7 @@
           <h3><span class="hic hic-ot"></span>초과근무 신청<b id="h-ot-n" class="hcount"></b><span class="hgo">›</span></h3>
           <div id="h-ot-list" class="hlist"></div>
         </div>
-        <div class="hcard h-fix" id="h-fix-card" data-go="admin:daily">
+        <div class="hcard h-fix" id="h-fix-card" data-go="admin:personal">
           <h3><span class="hic hic-fix"></span>근태 수정 신청<b id="h-fix-n" class="hcount"></b><span class="hgo">›</span></h3>
           <div id="h-fix-list" class="hlist"></div>
         </div>
@@ -253,7 +253,7 @@
         <div id="my-fix" class="fixlist" hidden></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>날짜</th><th>출근</th><th>퇴근</th><th>정규 근무</th><th>초과근무(승인)</th><th>비고</th><th></th></tr></thead>
+            <thead><tr><th>날짜</th><th>출근</th><th>퇴근</th><th>초과근무(승인)</th><th>비고</th><th></th></tr></thead>
             <tbody id="my-records"></tbody>
           </table>
         </div>
@@ -267,8 +267,7 @@
       <div class="subtabs" data-for="admin">
         <button class="subtab active" data-sub="today">점포별 출근 현황</button>
         <button class="subtab" data-sub="schedule">근무 일정</button>
-        <button class="subtab" data-sub="personal">개인별 근무현황</button>
-        <button class="subtab" data-sub="daily">일자별 근무현황</button>
+        <button class="subtab" data-sub="personal">근무현황</button>
         <button class="subtab" data-sub="overtime">초과근무 승인<span id="ot-badge" class="ot-badge" hidden></span></button>
         <span id="manager-note" class="muted small" hidden></span>
       </div>
@@ -377,11 +376,11 @@
         <div id="sch-day" class="sch-day"></div>
       </div>
 
-      <!-- 개인별 근무현황 -->
+      <!-- 근무현황 (2026-12-07 개인별·일자별 합침: 직원별 / 날짜별 보기 전환) -->
       <div id="sub-personal" class="card" data-group="personal" hidden>
         <div class="card-head">
-          <h2>개인별 근무현황</h2>
-          <button type="button" class="btn small" id="summary-csv-btn">개인별 근무현황 엑셀 다운로드</button>
+          <h2>근무현황</h2>
+          <button type="button" class="btn small" id="summary-csv-btn">근무현황 엑셀 다운로드</button>
         </div>
         <form id="p-form" class="filters">
           <label>월 선택 <input type="month" id="p-month"></label>
@@ -401,16 +400,38 @@
           </label>
           <button type="submit" class="btn primary">조회</button>
         </form>
+        <div class="pv-bar">
+          <div class="pv-tabs"><button type="button" class="pv-btn active" data-pv="staff">직원별</button><button type="button" class="pv-btn" data-pv="daily">날짜별</button></div>
+          <span class="spacer"></span>
+          <button type="button" class="btn small" id="add-record-btn">출퇴근 기록 수정</button>
+        </div>
+        <div class="pview" id="pv-staff">
         <div class="table-wrap">
           <table class="stack">
-            <thead><tr><th>점포</th><th>이름</th><th>근무일</th><th>정규 근무</th><th>초과근무(승인)</th><th>총 근무시간</th><th>일평균</th><th>미퇴근</th><th>기록 수정</th></tr></thead>
+            <thead><tr><th>점포</th><th>이름</th><th>근무일</th><th>초과근무(승인)</th><th>총 근무시간</th><th>일평균</th><th>미퇴근</th><th>기록 수정</th></tr></thead>
             <tbody id="staff-summary"></tbody>
           </table>
         </div>
+        </div>
+        <div class="pview" id="pv-daily" hidden>
+        <!-- 날짜별 접기: 처음엔 가장 최근 날짜만 펼침 -->
+        <div class="list-tools" id="d-tools" hidden>
+          <span class="muted small" id="d-tools-note">날짜 줄을 누르면 펼치거나 접습니다.</span>
+          <button type="button" class="btn small ghost" id="d-open-all">모두 펼치기</button>
+          <button type="button" class="btn small ghost" id="d-close-all">모두 접기</button>
+        </div>
+        <div class="table-wrap">
+          <table class="stack">
+            <thead><tr><th>점포</th><th>이름</th><th>출근</th><th>퇴근</th><th>초과근무(승인)</th><th>비고</th><th></th></tr></thead>
+            <tbody id="admin-records"></tbody>
+          </table>
+        </div>
+        <p class="muted small" id="admin-summary"></p>
+        </div>
       </div>
 
-      <!-- 일자별 근무현황 -->
-      <div id="sub-daily" class="card" data-group="daily" hidden>
+      <!-- (2026-12-07) 일자별은 근무현황의 날짜별 보기로 합침. 이 칸은 조회 조건(d-*) 보관용으로만 남김 (항상 숨김) -->
+      <div id="sub-daily" class="card" data-group="daily-hidden" hidden>
         <div class="card-head">
           <h2>일자별 근무현황</h2>
           <button type="button" class="btn small" id="csv-btn">일자별 근무현황 엑셀 다운로드</button>
@@ -432,21 +453,7 @@
             <input type="search" id="d-search" class="name-search" placeholder="이름" autocomplete="off">
           </label>
           <button type="submit" class="btn primary">조회</button>
-          <button type="button" class="btn" id="add-record-btn">출퇴근 기록 수정</button>
         </form>
-        <!-- 날짜별 접기: 처음엔 가장 최근 날짜만 펼침 -->
-        <div class="list-tools" id="d-tools" hidden>
-          <span class="muted small" id="d-tools-note">날짜 줄을 누르면 펼치거나 접습니다.</span>
-          <button type="button" class="btn small ghost" id="d-open-all">모두 펼치기</button>
-          <button type="button" class="btn small ghost" id="d-close-all">모두 접기</button>
-        </div>
-        <div class="table-wrap">
-          <table class="stack">
-            <thead><tr><th>점포</th><th>이름</th><th>출근</th><th>퇴근</th><th>정규 근무</th><th>초과근무(승인)</th><th>비고</th><th></th></tr></thead>
-            <tbody id="admin-records"></tbody>
-          </table>
-        </div>
-        <p class="muted small" id="admin-summary"></p>
       </div>
 
       <!-- 초과근무 승인 -->
@@ -921,7 +928,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
   <script src="config.js?v=20261202b"></script>
-  <script src="app.js?v=20261207b"></script>
+  <script src="app.js?v=20261207c"></script>
   <script src="design.js?v=20261204n"></script>
 </body>
 </html>

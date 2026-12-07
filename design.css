@@ -1690,3 +1690,31 @@ dialog label.check-label input[type=checkbox] { width: 18px !important; height: 
 .h-close-btn small { font-size: 11px; font-weight: 600; color: #666; }
 .h-close-btn[hidden] { display: none; }
 #sub-close { margin-top: 16px; }
+/* 근무현황 (2026-12-07 개인별·일자별 합침): 직원별 / 날짜별 보기 전환 + 직원별에서 날짜별 기록 펼치기 */
+.pv-bar { display: flex; align-items: center; gap: 8px; margin: 14px 0 10px; flex-wrap: wrap; }
+.pv-tabs { display: inline-flex; background: #f1f2f4; border-radius: 999px; padding: 4px; gap: 2px; }
+.pv-btn { border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 700; color: #6b7280; padding: 8px 18px; border-radius: 999px; cursor: pointer; }
+.pv-btn.active { background: #111; color: #fff; }
+.pview > .kpi-row { margin-top: 0; }
+.pd-btn { border: 0; background: #f1f2f4; font: inherit; font-size: 13px; font-weight: 700; color: #111; padding: 4px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.pd-btn i { font-style: normal; display: inline-block; margin-left: 4px; font-size: 10px; transition: transform .15s; }
+.pd-btn.on { background: #111; color: #fff; }
+.pd-btn.on i { transform: rotate(180deg); }
+tr.p-days > td { background: #fafafa; padding: 6px 12px 12px !important; }
+.pdays { display: flex; flex-direction: column; gap: 4px; }
+.pday { display: grid; grid-template-columns: 110px 130px 1fr auto; align-items: center; gap: 10px; padding: 8px 12px; background: #fff; border-radius: 12px; font-size: 14px; }
+.pday .pd-h { color: #555; font-size: 13px; }
+.pday .pd-a { text-align: right; }
+@media (max-width: 600px) {
+  table.stack tr.p-days { display: block; padding: 0; border: 0; background: transparent; }
+  table.stack tr.p-days > td { display: block; padding: 4px 0 10px !important; background: transparent; text-align: left !important; }
+  table.stack tr.p-days .pday > * { text-align: left; justify-self: start; }
+  table.stack tr.p-days .pday .pd-a { justify-self: end; }
+  table.stack tr.p-days > td::before { content: none; }
+  .pday { grid-template-columns: 1fr auto; gap: 2px 8px; }
+  .pday .pd-d { grid-column: 1; }
+  .pday .pd-a { grid-column: 2; grid-row: 1 / span 2; }
+  .pday .pd-t { grid-column: 1; }
+  .pday .pd-h { grid-column: 1 / -1; }
+  .pv-btn { padding: 8px 14px; }
+}
