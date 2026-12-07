@@ -27,6 +27,7 @@
 
   let me = null;          // 로그인한 사용자 profile
   let staff = [];         // (관리자) 직원 목록
+  const KO = new Intl.Collator('ko'); // 이름 정렬용 (localeCompare(…, 'ko')와 같은 순서, 수천 명 정렬 때 훨씬 빠름)
   let branches = [];      // 점포 목록
   let editingId = null;   // 수정 중인 기록 id (null 이면 신규)
 
@@ -754,19 +755,19 @@
     const later = (listId, render) => () => { if (!$(listId).contains(document.activeElement)) render(); };
     if (STAFF_SUBS.includes(sub)) {
       renderStaff();
-      Promise.all([loadBranches(), loadStaff()]).then(later('staff-list', renderStaff)); // 빠른 DB 조회
+      loadBase('soft').then(later('staff-list', renderStaff)); // 점포·직원 목록: 받은 지 5분 지났을 때만 새로 (2026-12-07)
       loadAuthStatus().then(later('staff-list', renderStaff)); // 계정 상태(Edge Function)는 느려서 따로
       loadSessions().then(later('staff-list', renderStaff)); // 로그인 중인 기기 수
       loadSupports().then(later('sp-form', renderStaff)); // 지원 근무
     }
     if (sub === 'branches') {
       renderBranches();
-      Promise.all([loadBranches(), loadStaff()]).then(later('branch-list', renderBranches));
+      loadBase('soft').then(later('branch-list', renderBranches));
     }
     if (sub === 'archive') { arOpen(); clOpen(); } // 프로젝트 기록 다운로드 · 근태 마감
     if (sub === 'retired') {
       renderRetired();
-      Promise.all([loadBranches(), loadStaff(), loadRetiredSummary()]).then(renderRetired);
+      Promise.all([loadBase('soft'), loadRetiredSummary()]).then(renderRetired);
     }
   }));
 
@@ -1810,7 +1811,10 @@
       console.warn('계정 상태를 불러오지 못했습니다:', e.message);
     }
   }
-  const isDeleted = (id) => !!staff.find((s) => s.id === id)?.deleted_at;
+  // 직원 id → 직원 (목록이 바뀌면 다시 만듦). 2026-12-07: 직원 수천 명이면 staff.find를 정렬·반복 안에서 부르는 게 수 초 걸림
+  let staffIdx = new Map(); let staffIdxOf = null;
+  const staffById = (id) => { if (staffIdxOf !== staff) { staffIdx = new Map(staff.map((s) => [s.id, s])); staffIdxOf = staff; } return staffIdx.get(id); };
+  const isDeleted = (id) => !!staffById(id)?.deleted_at;
   // 사용 중인 직원인지 (삭제·비활성화 제외). 상태를 못 불러온 경우엔 비활성 여부는 사용 중으로 간주
   const isActive = (id) => !isDeleted(id) && !authStatus.get(id)?.banned;
 
@@ -1948,23 +1952,20 @@
   async function loadTodaySummary() {
     const today = ymd(new Date());
     // 실제 기록만 보여 줌 (출근·근무 중·퇴근). '누가 와야 하는지'는 근무 일정이 없어서 판단하지 않음
-    const { data, error } = await fetchAll(() => sb.from('attendance')
-      .select('id, user_id, branch_id, clock_in, clock_out, profile:profiles!attendance_user_id_fkey(name)').eq('work_date', today).order('clock_in'));
+    // 2026-12-07: 숫자는 서버가 점포별로 센 값(DB 38절 today_counts)만 받음 — 직원 수천 명이면 기록 통째로 받기가 1MB 넘음.
+    //  출근자 명단(이름)은 접기란을 펼칠 때만 받음 (loadPresent)
+    const { data: cnt, error } = await sb.rpc('today_counts');
     const tbody = $('today-summary');
     loadMissingOut(); // 퇴근 미기록 알림 (따로 조회)
     if (error) { tbody.innerHTML = `<tr><td colspan="4" class="empty">${esc(errMsg(error))}</td></tr>`; $('present-box').hidden = true; return; }
-    let groups = [...branches.map((b) => ({ id: b.id, name: b.name, active: b.is_active })), { id: null, name: '점포 미지정', active: false }];
-    if (isManager()) groups = groups.filter((g) => g.id === me.branch_id); // 슈퍼바이저는 담당 점포만
-    if (isRegion()) groups = groups.filter((g) => myScope.has(g.id));      // 권역 매니저는 담당 점포만
+    const cMap = new Map((cnt || []).map((r) => [r.branch_id ?? null, { in: Number(r.n_in), working: Number(r.n_working), out: Number(r.n_out) }]));
+    const groups = todayGroups();
     const total = { in: 0, working: 0, out: 0 };
-    const present = []; // [{ name, recs }]
     const stats = []; // 점포 카드용
     const rows = groups.map((g) => {
-      const recs = data.filter((r) => (r.branch_id ?? null) === g.id); // 기록된(근무한) 점포 기준
-      const c = { in: recs.length, working: recs.filter((r) => !r.clock_out).length, out: recs.filter((r) => r.clock_out).length };
+      const c = cMap.get(g.id) || { in: 0, working: 0, out: 0 }; // 기록된(근무한) 점포 기준
       if (!c.in && !g.active) return ''; // 안 쓰는 점포·점포 미지정은 기록이 있을 때만
       Object.keys(total).forEach((k) => { total[k] += c[k]; });
-      if (recs.length) present.push({ name: g.name, recs });
       stats.push({ g, c });
       return `<tr class="${c.in ? '' : 'zero'}"><td>${esc(g.name)}</td><td class="num">${c.in}</td><td class="num">${c.working}</td><td class="num">${c.out}</td></tr>`;
     }).join('');
@@ -1986,6 +1987,32 @@
     // 출근자 명단 접기란: 펼침 상태는 새로고침해도 유지 (details 요소는 그대로 두고 내용만 바꿈)
     $('present-box').hidden = !total.in; // 출근 기록이 없으면 명단 접기란도 숨김
     $('present-head').innerHTML = `출근자 명단 <b>${total.in}명</b> <span class="muted">· 근무 중 ${total.working} · 퇴근 ${total.out}</span>`;
+    if (total.in && $('present-box').open) loadPresent(); else if (!$('present-box').open) $('present-list').innerHTML = '';
+  }
+  // 권한 범위 안의 점포 묶음 (+ 점포 미지정)
+  function todayGroups() {
+    let groups = [...branches.map((b) => ({ id: b.id, name: b.name, active: b.is_active })), { id: null, name: '점포 미지정', active: false }];
+    if (isManager()) groups = groups.filter((g) => g.id === me.branch_id); // 슈퍼바이저는 담당 점포만
+    if (isRegion()) groups = groups.filter((g) => myScope.has(g.id));      // 권역 매니저는 담당 점포만
+    return groups;
+  }
+  // 출근자 명단: 접기란을 펼칠 때 오늘 기록(이름)을 받아 그림
+  let presentSeq = 0;
+  async function loadPresent() {
+    const seq = ++presentSeq;
+    const today = ymd(new Date());
+    if (!$('present-list').innerHTML.trim()) $('present-list').innerHTML = '<p class="muted small">불러오는 중...</p>';
+    const { data, error } = await fetchAll(() => sb.from('attendance')
+      .select('id, user_id, branch_id, clock_in, clock_out, profile:profiles!attendance_user_id_fkey(name)').eq('work_date', today).order('clock_in'));
+    if (seq !== presentSeq) return;
+    if (error) { $('present-list').innerHTML = `<p class="muted small">${esc(errMsg(error))}</p>`; return; }
+    const present = []; // [{ name, recs }]
+    const total = { working: 0, out: 0 };
+    todayGroups().forEach((g) => {
+      const recs = data.filter((r) => (r.branch_id ?? null) === g.id);
+      recs.forEach((r) => { if (r.clock_out) total.out += 1; else total.working += 1; });
+      if (recs.length) present.push({ name: g.name, recs });
+    });
     const AV = ['#3182f6', '#f04452', '#00b386', '#ff9f1a', '#8b5cf6', '#14b8c4'];
     const avColor = (n) => AV[[...n].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AV.length];
     const pcard = (r, bname) => { const n = r.profile?.name || ''; const sup = supportOn(r.user_id, today) ? '(지원)' : '';
@@ -2006,6 +2033,7 @@
       </div>`).join('');
   }
   $('today-refresh').addEventListener('click', loadTodaySummary);
+  $('present-box').addEventListener('toggle', () => { if ($('present-box').open) loadPresent(); });
 
   // 퇴근 미기록: 최근 7일(오늘 제외) 출근만 있고 퇴근이 없는 기록 → 근무시간이 0으로 계산되므로 알림
   let missOutRows = [];
@@ -2052,7 +2080,9 @@
     const baseReady = homeOnce ? loadBase('soft') : loadBase();
     homeOnce = true;
     const qP = Promise.all([
-      fetchAll(() => sb.from('attendance').select('id, user_id, branch_id, clock_in, clock_out, profile:profiles!attendance_user_id_fkey(name)').eq('work_date', today).order('clock_in')),
+      // 오늘 출근 숫자는 서버가 점포별로 센 값만, 얼굴은 근무 중인 사람 몇 명만 (2026-12-07, 직원 수천 명 대비)
+      Promise.all([sb.rpc('today_counts'),
+        sb.from('attendance').select('id, user_id, branch_id, profile:profiles!attendance_user_id_fkey(name)').eq('work_date', today).is('clock_out', null).order('clock_in').limit(50)]),
       sb.from('attendance').select('id, branch_id').is('clock_out', null).gte('work_date', from7).lt('work_date', today).limit(500),
       sb.from('overtime_requests').select('*, branch:branches!overtime_requests_branch_id_fkey(name), profile:profiles!overtime_requests_user_id_fkey(name)')
         .eq('status', 'pending').order('work_date', { ascending: false }).order('start_at').limit(200),
@@ -2060,21 +2090,23 @@
       sb.from('attendance_fix_requests').select('*, branch:branches!attendance_fix_requests_branch_id_fkey(name), profile:profiles!attendance_fix_requests_user_id_fkey(name)')
         .eq('status', 'pending').order('work_date', { ascending: false }).limit(200),
     ]);
-    const [[att, miss, ot, mine, fix]] = await Promise.all([qP, baseReady]);
+    const [[[cnt, wk], miss, ot, mine, fix]] = await Promise.all([qP, baseReady]);
     if (seq !== homeSeq) return;
     const scoped = scopeBranches().filter((b) => (isManager() ? b.id === me.branch_id : true));
     $('h-scope').textContent = isHQ() ? `총괄 매니저 · 전체 점포 ${branches.filter((b) => b.is_active).length}곳`
       : isRegion() ? `관리 점포 ${scoped.length}개` // 점포 이름은 띄우지 않음 (2026-12-03 사용자)
         : `${me.branch?.name || ''} 슈퍼바이저`;
     // 오늘 출퇴근
-    const recs = (att.data || []).filter((r) => inScope(r.branch_id));
-    const working = recs.filter((r) => !r.clock_out);
-    $('h-in').textContent = recs.length;
-    $('h-working').textContent = working.length;
-    $('h-out').textContent = recs.length - working.length;
+    const cs = (cnt.data || []).filter((r) => inScope(r.branch_id));
+    const nIn = cs.reduce((a, r) => a + Number(r.n_in), 0);
+    const nWork = cs.reduce((a, r) => a + Number(r.n_working), 0);
+    const working = (wk.data || []).filter((r) => inScope(r.branch_id));
+    $('h-in').textContent = nIn;
+    $('h-working').textContent = nWork;
+    $('h-out').textContent = nIn - nWork;
     $('h-miss').textContent = (miss.data || []).filter((r) => inScope(r.branch_id)).length;
     $('h-avs').innerHTML = working.slice(0, 5).map((r) => { const n = r.profile?.name || ''; return `<span style="background:${havColor(n)}" title="${esc(n)}">${esc(n.slice(0, 1))}</span>`; }).join('')
-      + (working.length > 5 ? `<span class="more">+${working.length - 5}</span>` : '');
+      + (nWork > 5 ? `<span class="more">+${nWork - Math.min(5, working.length)}</span>` : '');
     // 내 출퇴근 (슈퍼바이저만: 본인도 출퇴근 대상)
     $('h-me-card').hidden = !isManager();
     $('hgrid').classList.toggle('no-me', !isManager());
@@ -3010,7 +3042,11 @@
 
   // 직원 관리
   const staffOpen = new Set(); // 휴대폰 요약 카드에서 펼쳐 둔 직원 (다시 그려도 유지)
+  // 20명씩 보여 주고 [더 보기]·[전체 보기] (2026-12-07: 5천 명을 한 번에 그리면 한참 멈춤 — 줄마다 점포 선택 목록이 있어서)
+  let sLimit = PAGE;
   $('staff-list').addEventListener('click', (e) => {
+    const more = e.target.closest('[data-more], [data-more-all]');
+    if (more) { sLimit = more.dataset.moreAll ? Infinity : sLimit + PAGE; renderStaff(); return; }
     const td = e.target.closest('td.m-sum');
     if (!td || e.target.closest('button, input, select')) return;
     const tr = td.parentElement;
@@ -3033,10 +3069,10 @@
     const hit = (s) => !q || s.name.toLowerCase().includes(q) || loginIdOf(s.email).toLowerCase().includes(q);
     const fj = $('s-job').value;
     const list = staff.filter((s) => matchBranch(s.branch_id, fb) && matchJob(s.job_group_id ?? null, fj) && !s.deleted_at && hit(s))
-      .sort((a, b) => (isActive(b.id) - isActive(a.id)) || a.name.localeCompare(b.name, 'ko'));
+      .sort((a, b) => (isActive(b.id) - isActive(a.id)) || KO.compare(a.name, b.name));
     { const on = list.filter((s) => isActive(s.id)).length;
       kpiFill('staff-list', [['직원', `${list.length}명`, 'main'], ['사용 중', statusKnown ? `${on}명` : '-'], ['비활성', statusKnown ? `${list.length - on}명` : '-', statusKnown && list.length - on ? 'warn' : ''], ['슈퍼바이저', `${list.filter((s) => roleOf(s) === 'supervisor').length}명`]]); }
-    $('staff-list').innerHTML = list.map((s) => {
+    $('staff-list').innerHTML = list.slice(0, sLimit).map((s) => {
       const st = authStatus.get(s.id);
       const active = isActive(s.id);
       const self = s.id === me.id;
@@ -3073,7 +3109,7 @@
         </td>
         ${mSum(`<b>${esc(s.name)}</b><span class="ms-sub">${esc(branchName(s.branch_id))}</span>`, `${esc(roleTxt)}${isDirect(s) && !POS ? ' · 매니저 직접' : ''} ·${esc(loginIdOf(s.email))}`, stTxt)}
       </tr>`;
-    }).join('') || `<tr><td colspan="${FEATURE_JOB_GROUPS ? 11 : 10}" class="empty">${q ? `"${esc(q)}"에 해당하는 직원이 없습니다.` : '직원이 없습니다.'}</td></tr>`;
+    }).join('') + moreRow('s', Math.min(sLimit, list.length), list.length, FEATURE_JOB_GROUPS ? 11 : 10, '명') || `<tr><td colspan="${FEATURE_JOB_GROUPS ? 11 : 10}" class="empty">${q ? `"${esc(q)}"에 해당하는 직원이 없습니다.` : '직원이 없습니다.'}</td></tr>`;
     renderJobGroups();
     renderSupports();
     updateLogoutButtons();
@@ -3133,8 +3169,8 @@
         { sheetName: '직원 목록', textCols: [2, 3] });
     } finally { btn.disabled = false; }
   });
-  $('s-search').addEventListener('input', () => renderStaff());
-  $('s-job').addEventListener('change', () => renderStaff());
+  $('s-search').addEventListener('input', () => { sLimit = PAGE; renderStaff(); });
+  $('s-job').addEventListener('change', () => { sLimit = PAGE; renderStaff(); });
   $('s-check-all').addEventListener('change', (e) => {
     visibleStaffIds().forEach((id) => { if (e.target.checked) staffChecked.add(id); else staffChecked.delete(id); });
     renderStaff();
@@ -3679,7 +3715,7 @@
       btn.disabled = false;
     }
   });
-  $('s-branch').addEventListener('change', renderStaff);
+  $('s-branch').addEventListener('change', () => { sLimit = PAGE; renderStaff(); });
 
   // ---------------------------------------------------------------
   //  퇴사자 관리 (매니저 전용): 삭제 처리된 직원 목록 + 기록 보기 + 영구 삭제
@@ -4526,6 +4562,21 @@
   // ---- 근무표 (주 단위) ----
   let schWeek = null;
   let schPick = 'all';
+  let schPickInit = false;
+  const SCH_KEY = 'schBranch';
+  // 보는 점포 하나면 그 점포 기록 + 그 점포 소속 직원 기록만 받음 (다른 점포로 지원 간 날 포함). 'all'이면 권한 범위 전체
+  async function schFetch(table, cols, from, to) {
+    const one = schPick !== 'all' && schCanEdit() ? Number(schPick) : null;
+    const base = () => sb.from(table).select(cols).gte('work_date', from).lte('work_date', to).order('work_date').order('id');
+    if (!one) return fetchAll(base);
+    const days = []; for (let d = from; d <= to; d = shiftDate(d, 1)) days.push(d);
+    const ids = [...new Set([...schPeople([one]).map((p) => p.id), ...schGuests(one, days).map((g) => g.p.id)])]; // 소속 직원 + 이 점포로 지원 오는 사람
+    const chunks = []; for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+    const res = await Promise.all([fetchAll(() => base().eq('branch_id', one)), ...chunks.map((c) => fetchAll(() => base().in('user_id', c)))]);
+    const bad = res.find((r) => r.error); if (bad) return bad;
+    const seen = new Map(); res.forEach((r) => r.data.forEach((x) => seen.set(x.id, x)));
+    return { data: [...seen.values()], error: null };
+  }
   let schBrush = null;
   let schData = new Map(); // `${uid}|${date}` → 일정
   let schAtt = new Map();  // `${uid}|${date}` → 출근 기록 (매니저만)
@@ -4548,6 +4599,13 @@
     document.querySelectorAll('#sub-schedule .sch-mgr').forEach((el) => { el.hidden = !schCanEdit(); });
     if (!schWeek) { schWeek = mondayOf(ymd(new Date())); schDayI = wdIdx(ymd(new Date())); }
     await Promise.all([loadBase(), shiftTypes.length ? null : loadShiftTypes()]);
+    // 총괄: 처음엔 '전체(100곳+)' 대신 마지막으로 본 점포(없으면 첫 점포)부터 — 전 점포 한 주 치가 수 MB (2026-12-07)
+    if (isHQ() && !schPickInit) {
+      schPickInit = true;
+      const act = schBranches(); const saved = localStorage.getItem(SCH_KEY) || localStorage.getItem(PICK_KEY);
+      const p = act.find((b) => String(b.id) === saved) || act[0];
+      if (p) { schPick = String(p.id); if ([...$('su-branch').options].some((o) => o.value === schPick)) $('su-branch').value = schPick; }
+    }
     schLoad();
     // 근무 일정 일괄 등록 칸: 총괄·권역 매니저에게는 항상 보임 (2026-12-03 사용자)
     if (schCanEdit()) { if (!$('su-month').value) $('su-month').value = shiftDate(schWeek, 3).slice(0, 7); suOpen(); }
@@ -4557,10 +4615,8 @@
     const from = schWeek; const to = shiftDate(schWeek, 6);
     $('sch-range').textContent = `${from.replaceAll('-', '.')} (월) ~ ${to.slice(5).replace('-', '.')} (일)`;
     const [sc, at] = await Promise.all([
-      fetchAll(() => sb.from('work_schedules').select('id, user_id, work_date, branch_id, shift_name, start_time, end_time, is_off, note')
-        .gte('work_date', from).lte('work_date', to).order('work_date').order('id')),
-      schCanEdit() ? fetchAll(() => sb.from('attendance').select('id, user_id, work_date, clock_in, clock_out')
-        .gte('work_date', from).lte('work_date', to).order('work_date').order('id')) : Promise.resolve({ data: [] }),
+      schFetch('work_schedules', 'id, user_id, work_date, branch_id, shift_name, start_time, end_time, is_off, note', from, to),
+      schCanEdit() ? schFetch('attendance', 'id, user_id, work_date, clock_in, clock_out', from, to) : Promise.resolve({ data: [] }),
     ]);
     if (seq !== schSeq) return;
     if (sc.error) { $('sch-grid').innerHTML = `<tbody><tr><td class="empty">${esc(errMsg(sc.error))}</td></tr></tbody>`; return; }
@@ -4653,7 +4709,9 @@
   $('sch-this').addEventListener('click', () => { schWeek = mondayOf(ymd(new Date())); schDayI = wdIdx(ymd(new Date())); schLoad(); });
   $('sch-bf').addEventListener('click', (e) => {
     const b = e.target.closest('[data-bf]'); if (!b) return;
-    schPick = b.dataset.bf; schRender();
+    schPick = b.dataset.bf;
+    if (isHQ() && schPick !== 'all') localStorage.setItem(SCH_KEY, schPick);
+    schLoad(); // 보는 점포가 바뀌면 그 범위로 다시 받음
     if ([...$('su-branch').options].some((o) => o.value === schPick)) $('su-branch').value = schPick; // 일괄 등록 점포도 같이
   });
   $('sch-day').addEventListener('click', (e) => {
@@ -4712,8 +4770,7 @@
     const show = schPick === 'all' ? schBranches() : schBranches().filter((b) => String(b.id) === schPick);
     const ppl = schPeople(show.map((b) => b.id));
     const prevFrom = shiftDate(schWeek, -7);
-    const { data, error } = await fetchAll(() => sb.from('work_schedules').select('user_id, work_date, shift_name, start_time, end_time, is_off, note')
-      .gte('work_date', prevFrom).lte('work_date', shiftDate(schWeek, -1)).order('work_date').order('id'));
+    const { data, error } = await schFetch('work_schedules', 'id, user_id, work_date, shift_name, start_time, end_time, is_off, note', prevFrom, shiftDate(schWeek, -1));
     if (error) return uiAlert(errMsg(error));
     const prev = new Map(data.map((s) => [`${s.user_id}|${s.work_date}`, s]));
     const items = [];
