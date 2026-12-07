@@ -1905,8 +1905,14 @@
   // 점포·직원 목록: 접속할 때 한 번 미리 받아 두고 홈·근태 관리가 같이 씀 (fresh=true면 새로 받음)
   let baseP = null;
   let noticesP = null;
+  // fresh: true = 항상 새로 받음 / 'soft' = 받은 지 5분이 지났을 때만 (탭 전환·홈 다시 열기 — 직원 수천 명이면 목록만 1MB 이상, 2026-12-07)
+  let baseAt = 0;
+  const BASE_TTL = 5 * 60 * 1000;
   function loadBase(fresh = false) {
-    if (!baseP || fresh) baseP = Promise.all([loadBranches(), loadStaff()]);
+    if (!baseP || fresh === true || (fresh === 'soft' && Date.now() - baseAt > BASE_TTL)) {
+      baseAt = Date.now();
+      baseP = Promise.all([loadBranches(), loadStaff()]);
+    }
     return baseP;
   }
   function ensureAdminDefaults() {
@@ -1935,7 +1941,7 @@
       return;
     }
     // 이후 탭 전환: 지금 화면은 그대로 두고, 뒤에서 조용히 최신 내용으로 바꿈
-    loadBase(true).then(() => reloadRecords(true));
+    loadBase('soft').then(() => reloadRecords(true));
   }
 
   // 오늘 점포별 현황
@@ -2043,7 +2049,7 @@
     const today = ymd(new Date());
     const from7 = ymd(new Date(Date.now() - 7 * 864e5));
     // 홈 숫자 조회와 점포·직원 목록을 한꺼번에 보냄 (개인별·일자별 한 달 치 기록은 그 메뉴를 열 때 받음)
-    const baseReady = homeOnce ? loadBase(true) : loadBase();
+    const baseReady = homeOnce ? loadBase('soft') : loadBase();
     homeOnce = true;
     const qP = Promise.all([
       fetchAll(() => sb.from('attendance').select('id, user_id, branch_id, clock_in, clock_out, profile:profiles!attendance_user_id_fkey(name)').eq('work_date', today).order('clock_in')),
@@ -2860,25 +2866,30 @@
     const st = $('o-status').value;
     const from = $('o-from').value;
     const to = $('o-to').value;
-    const [ot, att] = await Promise.all([
-      fetchAll(() => {
-        let q = sb.from('overtime_requests')
-          .select('*, branch:branches!overtime_requests_branch_id_fkey(name), profile:profiles!overtime_requests_user_id_fkey(name), reviewer:profiles!overtime_requests_reviewed_by_fkey(name)')
-          .gte('work_date', from).lte('work_date', to)
-          .order('work_date', { ascending: false }).order('start_at', { ascending: true }).order('id');
-        if (fb === 'none') q = q.is('branch_id', null);
-        else if (fb) q = q.eq('branch_id', fb);
-        if (fu) q = q.eq('user_id', fu);
-        if (st) q = q.eq('status', st);
-        return q;
-      }),
-      fetchAll(() => {
-        let q = sb.from('attendance').select('id, user_id, work_date, clock_in, clock_out')
-          .gte('work_date', from).lte('work_date', shiftDate(to, 1)).order('id');
-        if (fu) q = q.eq('user_id', fu);
-        return q;
-      }),
-    ]);
+    const ot = await fetchAll(() => {
+      let q = sb.from('overtime_requests')
+        .select('*, branch:branches!overtime_requests_branch_id_fkey(name), profile:profiles!overtime_requests_user_id_fkey(name), reviewer:profiles!overtime_requests_reviewed_by_fkey(name)')
+        .gte('work_date', from).lte('work_date', to)
+        .order('work_date', { ascending: false }).order('start_at', { ascending: true }).order('id');
+      if (fb === 'none') q = q.is('branch_id', null);
+      else if (fb) q = q.eq('branch_id', fb);
+      if (fu) q = q.eq('user_id', fu);
+      if (st) q = q.eq('status', st);
+      return q;
+    });
+    // 실제 출퇴근 비교용 기록: 목록에 있는 직원 것만, 신청 날짜 범위만 (2026-12-07: 이전엔 전 점포 한 달 치를 통째로 받음)
+    let att = { data: [], error: null };
+    if (!ot.error && ot.data.length) {
+      const ids = [...new Set(ot.data.map((q) => q.user_id))];
+      const dates = ot.data.map((q) => q.work_date).sort();
+      const aFrom = dates[0]; const aTo = shiftDate(dates[dates.length - 1], 1); // 자정 넘는 초과근무 대비 다음 날까지
+      const chunks = [];
+      for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150)); // 주소 길이 제한 대비 150명씩
+      const res = await Promise.all(chunks.map((c) => fetchAll(() => sb.from('attendance').select('id, user_id, work_date, clock_in, clock_out')
+        .in('user_id', c).gte('work_date', aFrom).lte('work_date', aTo).order('id'))));
+      const bad = res.find((r) => r.error);
+      att = bad || { data: res.flatMap((r) => r.data), error: null };
+    }
     if (seq !== otSeq) return;
     const error = ot.error || att.error;
     if (error) { tbody.innerHTML = `<tr><td colspan="10" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
