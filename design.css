@@ -1682,3 +1682,11 @@ dialog label.check-label input[type=checkbox] { width: 18px !important; height: 
 
 /* 점포 관리 숫자 카드(점포 수 하나): 화면 폭 전체로 늘어나지 않게 (2026-12-07 사용자) */
 @media (min-width: 601px) { #kpi-branch-list.kpi-row { grid-template-columns: minmax(0, 260px) !important; } }
+/* 근태 마감 (2026-12-07): 마감된 날짜 표시 */
+.tag-closed { display:inline-block; padding:2px 9px; border-radius:999px; background:#eceef1; color:#6b7280; font-size:12px; font-weight:700; white-space:nowrap; vertical-align:middle; }
+/* 총괄 홈 배너의 작은 [근태 마감] 버튼 — 가끔 쓰는 기능이라 반투명 작은 알약 (2026-12-07) */
+.h-close-btn { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; border: 0; border-radius: 999px; background: rgba(255,255,255,.55); color: #333; font: inherit; font-size: 12px; font-weight: 700; padding: 6px 12px; cursor: pointer; }
+.h-close-btn:hover { background: rgba(255,255,255,.8); }
+.h-close-btn small { font-size: 11px; font-weight: 600; color: #666; }
+.h-close-btn[hidden] { display: none; }
+#sub-close { margin-top: 16px; }

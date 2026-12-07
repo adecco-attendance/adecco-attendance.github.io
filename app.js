@@ -355,7 +355,7 @@
     setUserLabel();
     // 접속 속도: 서로 기다릴 필요 없는 조회는 한꺼번에 보냄 (서버 왕복 1번 ≈ 0.2초)
     const scopeP = loadMyScope(); // 권역 매니저: 담당 점포
-    const extraP = Promise.all([loadSupports(), loadMySchedules()]); // 지원 근무 (GPS에 필요) · 본인 근무 일정 (정규 근무 계산·출근 버튼)
+    const extraP = Promise.all([loadSupports(), loadMySchedules(), loadClosed()]); // 지원 근무 (GPS에 필요) · 본인 근무 일정 (정규 근무 계산·출근 버튼) · 근태 마감 날짜
     if (me.is_admin || me.is_region_manager || me.is_branch_manager) scopeP.then(() => loadBase()); // 관리 화면용 점포·직원 목록 (미리 시작)
     noticesP = loadNotices(); // 공지사항 (새 공지 수 표시, 홈에서도 이 결과를 씀)
     await scopeP;
@@ -384,6 +384,9 @@
     else $('employee-view').prepend(cc);
     // 슈퍼바이저 홈 배너 오른쪽: QR 아이콘 + 점포명 버튼 (2026-12-03, 아이콘형 2026-12-04)
     $('h-qr-btn').hidden = !isManager();
+    // 총괄 홈 배너: 작은 '근태 마감' 버튼 (가끔 쓰는 기능이라 눈에 덜 띄게, 2026-12-07)
+    $('h-close-btn').hidden = !isHQ();
+    if (isHQ()) extraP.then(renderCloseBtn);
     if (isManager()) {
       const bn = me.branch?.name || '점포';
       $('h-qr-btn').innerHTML = `<svg class="qi" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 3h7v7H3zM5 5v3h3V5zM14 3h7v7h-7zM16 5v3h3V5zM3 14h7v7H3zM5 16v3h3v-3z"/><rect x="14" y="14" width="3" height="3"/><rect x="18" y="14" width="3" height="3"/><rect x="14" y="18" width="3" height="3"/><rect x="18" y="18" width="3" height="3"/><rect x="16" y="16" width="3" height="3"/></svg><span class="qn">${esc(bn)}</span>`;
@@ -442,6 +445,14 @@
   // 권한: 총괄 매니저(is_admin, 전체) / 권역 매니저(is_region_manager, 총괄이 지정한 담당 점포) / 슈퍼바이저(is_branch_manager, 소속 점포 1곳) / 일반
   // 슈퍼바이저(점포 관리자): 총괄·권역 매니저가 아니고 소속 점포가 있는 경우만 유효
   const isManager = () => !!(me && !me.is_admin && !me.is_region_manager && me.is_branch_manager && me.branch_id);
+  // 근태 마감 (2026-12-07): 이 날짜까지의 기록은 서버가 수정·요청·승인을 막음 → 화면도 그 버튼을 숨김
+  let closedUntil = null;
+  async function loadClosed() {
+    const { data, error } = await sb.rpc('closed_until');
+    closedUntil = error ? null : data || null;
+  }
+  const isClosed = (d) => !!(closedUntil && d && d <= closedUntil);
+  const CLOSED_TAG = '<span class="tag-closed">마감</span>';
   const isHQ = () => !!me?.is_admin;                                  // 총괄 매니저
   const isRegion = () => !!(me && !me.is_admin && me.is_region_manager); // 권역 매니저
   const isMgr = () => isHQ() || isRegion();                           // 관리자 메뉴 사용
@@ -751,7 +762,7 @@
       renderBranches();
       Promise.all([loadBranches(), loadStaff()]).then(later('branch-list', renderBranches));
     }
-    if (sub === 'archive') arOpen(); // 프로젝트 기록 다운로드
+    if (sub === 'archive') { arOpen(); clOpen(); } // 프로젝트 기록 다운로드 · 근태 마감
     if (sub === 'retired') {
       renderRetired();
       Promise.all([loadBranches(), loadStaff(), loadRetiredSummary()]).then(renderRetired);
@@ -1192,6 +1203,7 @@
         <td>${fmtDur(otMs)}${extra >= UNAPPROVED_SHOW_MS ? `<span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}</td>
         <td class="note">${esc(r.note)}${r.updated_at ? ' <span class="edited">(수정됨)</span>' : ''}</td>
         <td>${myFix.some((f) => f.status === 'pending' && f.attendance_id === r.id) ? '<span class="tag-open">수정 요청 중</span>'
+          : isClosed(r.work_date) ? CLOSED_TAG
           : r.work_date >= shiftDate(today, -7) ? `<button type="button" class="btn small" data-fix="${r.id}">수정 요청</button>` : ''}</td>
       </tr>`;
     }).join('');
@@ -1222,7 +1234,7 @@
     $('fix-old').textContent = rec ? '' : '출근·퇴근을 모두 찍지 못한 날의 근무 시간을 신청합니다.';
     $('fix-old').hidden = !!rec;
     $('fix-date').value = date; $('fix-date').disabled = !!rec;
-    $('fix-date').min = shiftDate(today, -7); $('fix-date').max = today;
+    $('fix-date').min = closedUntil && shiftDate(closedUntil, 1) > shiftDate(today, -7) ? shiftDate(closedUntil, 1) : shiftDate(today, -7); $('fix-date').max = today;
     $('fix-in').value = rec ? hm(rec.clock_in) : (tmLabel(hrs.start) || '09:00');
     $('fix-out').value = rec?.clock_out ? hm(rec.clock_out) : (tmLabel(hrs.end) || '18:00');
     $('fix-reason').value = '';
@@ -1278,7 +1290,7 @@
     $('s-fix-n').textContent = pend.length ? `대기 ${pend.length}건` : '';
     $('s-fix-recs').innerHTML = sFixRecs.slice(0, 3).map((r) => `<div class="hot">
         <div class="hot-i"><b>${dateLabel(r.work_date)}</b><span>출근 ${hm(r.clock_in)} · 퇴근 ${r.clock_out ? hm(r.clock_out) : '없음'}</span></div>
-        <div class="hot-b">${pend.some((f) => f.attendance_id === r.id) ? '<span class="tag-open">수정 요청 중</span>' : `<button type="button" class="hbtn" data-sfix="${r.id}">수정 요청</button>`}</div>
+        <div class="hot-b">${pend.some((f) => f.attendance_id === r.id) ? '<span class="tag-open">수정 요청 중</span>' : isClosed(r.work_date) ? CLOSED_TAG : `<button type="button" class="hbtn" data-sfix="${r.id}">수정 요청</button>`}</div>
       </div>`).join('') || '<p class="hempty">최근 7일 출퇴근 기록이 없습니다.</p>';
     const shown = fixes.filter((f) => f.status !== 'cancelled').slice(0, 3);
     $('s-fix-list').innerHTML = shown.length ? '<b class="fixlist-h">신청 내역</b>' + shown.map((f) => `<div class="hot">
@@ -1301,7 +1313,7 @@
     $('h-myfix-n').textContent = pend.length ? `대기 ${pend.length}건` : '';
     $('h-myfix-recs').innerHTML = sFixRecs.slice(0, 3).map((r) => `<div class="hot">
         <div class="hot-i"><b>${dateLabel(r.work_date)}</b><span>출근 ${hm(r.clock_in)} · 퇴근 ${r.clock_out ? hm(r.clock_out) : '없음'}</span></div>
-        <div class="hot-b">${pend.some((f) => f.attendance_id === r.id) ? '<span class="tag-open">수정 요청 중</span>' : `<button type="button" class="hbtn" data-sfix="${r.id}">수정 요청</button>`}</div>
+        <div class="hot-b">${pend.some((f) => f.attendance_id === r.id) ? '<span class="tag-open">수정 요청 중</span>' : isClosed(r.work_date) ? CLOSED_TAG : `<button type="button" class="hbtn" data-sfix="${r.id}">수정 요청</button>`}</div>
       </div>`).join('') || '<p class="hempty">최근 7일 출퇴근 기록이 없습니다.</p>';
   }
   $('h-myfix').addEventListener('click', (e) => {
@@ -2366,7 +2378,7 @@
       <i class="hkind fix">${f.kind === 'add' ? '출퇴근 누락 신청' : '수정 요청'}</i>
       ${f.kind === 'add' ? `<b>${esc(f.profile?.name || '')}</b><span class="muted small">${esc(f.branch?.name || '미지정')}</span>` : ''}
       <span class="fixreq-t">${f.kind === 'add' ? '' : `${hm(f.old_in)}~${f.old_out ? hm(f.old_out) : '퇴근 없음'} → `}<b>${hm(f.req_in)}~${hm(f.req_out)}</b> · ${esc(f.reason || '')}</span>
-      <span class="fixreq-b">${self ? '<span class="muted small">매니저 처리</span>' : `<button type="button" class="hbtn no" data-fixrv-no="${f.id}">반려</button><button type="button" class="hbtn ok" data-fixrv-ok="${f.id}">승인</button>`}</span>
+      <span class="fixreq-b">${isClosed(f.work_date) ? CLOSED_TAG : self ? '<span class="muted small">매니저 처리</span>' : `<button type="button" class="hbtn no" data-fixrv-no="${f.id}">반려</button><button type="button" class="hbtn ok" data-fixrv-ok="${f.id}">승인</button>`}</span>
     </div></td></tr>`;
   };
   function renderDaily() {
@@ -2408,12 +2420,13 @@
       const isOpen = dailyFixOnly || dayOpen.has(g.date);
       const head = `
       <tr class="day-head${isOpen ? ' open' : ''}" data-day="${g.date}"><td colspan="8"><span class="day-caret">▸</span>${dateLabel(g.date)}
-        <span class="day-meta">출근 ${g.rows.length}명${open ? ` · 미퇴근 ${open}건` : ''} · 근무시간 합계 ${fmtDur(total)}</span>${gFix ? ` <i class="hkind fix">수정 요청 ${gFix}건</i>` : ''}</td></tr>`;
+        <span class="day-meta">출근 ${g.rows.length}명${open ? ` · 미퇴근 ${open}건` : ''} · 근무시간 합계 ${fmtDur(total)}</span>${isClosed(g.date) ? ` ${CLOSED_TAG}` : ''}${gFix ? ` <i class="hkind fix">수정 요청 ${gFix}건</i>` : ''}</td></tr>`;
       if (!isOpen) return head;
       const lim = dayLimit.get(g.date) || PAGE;
       return head + g.rows.slice(0, lim).map((r) => {
         const extra = unapprovedMsForRow(r, dailyOt);
-        const canEdit = !(noSelf() && r.user_id === me.id);
+        const closed = isClosed(r.work_date);
+        const canEdit = !closed && !(noSelf() && r.user_id === me.id);
         const logs = logsByAtt.get(r.id) || [];
         const lOpen = logOpen.has(r.id);
         const badge = logs.length ? `<button type="button" class="lg-badge${lOpen ? ' on' : ''}" data-logt="${r.id}">수정됨${logs.length > 1 ? ` ${logs.length}` : ''}</button>` : '';
@@ -2426,10 +2439,10 @@
         <td>${fmtDur(regularMs(r))}</td>
         <td>${fmtDur(approvedOtMsForRow(r, dailyOt))}${extra >= UNAPPROVED_SHOW_MS ? `<span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}</td>
         <td class="note">${esc(r.note)}</td>
-        <td class="rec-act">${badge}${noSelf() && r.user_id === me.id ? '<span class="muted small">매니저 처리</span>' : `<button class="btn small" data-edit="${r.id}">수정</button>`}</td>
+        <td class="rec-act">${badge}${closed ? CLOSED_TAG : noSelf() && r.user_id === me.id ? '<span class="muted small">매니저 처리</span>' : `<button class="btn small" data-edit="${r.id}">수정</button>`}</td>
         ${mSum(`<b>${esc(r.profile?.name)}</b><span class="ms-sub">${esc(r.branch?.name || '미지정')}${r.home_branch_id && r.home_branch_id !== r.branch_id ? ' · 지원' : ''}</span>`,
           `${hm(r.clock_in)} ~ ${r.clock_out ? hm(r.clock_out) : '<span class="tag-open">미퇴근</span>'}${r.clock_out ? ` · <b>${fmtDur(workMs(r))}</b>` : ''}${extra >= UNAPPROVED_SHOW_MS ? ` <span class="tag-warn">미승인 ${fmtDur(extra)}</span>` : ''}`,
-          `${badge}${canEdit ? `<button class="btn small" data-edit="${r.id}">수정</button>` : ''}`)}
+          `${badge}${closed ? CLOSED_TAG : canEdit ? `<button class="btn small" data-edit="${r.id}">수정</button>` : ''}`)}
       </tr>${lOpen ? logs.map(logRowHtml).join('') : ''}${fixByAtt.has(r.id) ? fixReqRow(fixByAtt.get(r.id)) : ''}`;
       }).join('') + moreRow(`d:${g.date}`, Math.min(lim, g.rows.length), g.rows.length, 8, '명') + g.adds.map(fixReqRow).join('') + (g.dels || []).map(logDelRow).join('');
     }).join('');
@@ -3787,6 +3800,71 @@
     X.writeFile(wb, `프로젝트기록_${c.from}_${c.to}.xlsx`, { compression: true });
   }
   $('ar-btn').addEventListener('click', (e) => exportProject(e.currentTarget));
+
+  // ---------------------------------------------------------------
+  //  근태 마감 (총괄 매니저 전용, 2026-12-07)
+  //  날짜를 정해 [마감] → 그 날짜까지의 기록은 서버(DB 36절 close_guard)가 수정·요청·승인을 막음.
+  //  더 이른 날짜로 다시 마감하면 그 뒤는 풀림, [마감 해제]는 전체 해제. 이력은 서버에 남음.
+  // ---------------------------------------------------------------
+  const fullDate = (d) => `${d.replaceAll('-', '.')} ${dateLabel(d).slice(6)}`;
+  async function clOpen() {
+    if (!isHQ()) return;
+    const yest = shiftDate(ymd(new Date()), -1);
+    const [, h] = await Promise.all([loadClosed(), sb.rpc('close_history')]);
+    $('cl-now').textContent = closedUntil ? `${fullDate(closedUntil)}까지 마감` : '마감 없음';
+    $('cl-date').max = yest;
+    if (!$('cl-date').value) $('cl-date').value = closedUntil || yest;
+    $('cl-clear').disabled = !closedUntil;
+    $('cl-hist').innerHTML = h.error ? `<tr><td colspan="3" class="empty">${esc(h.error.message)}</td></tr>`
+      : (h.data || []).map((x) => `<tr><td>${dtx(x.done_at)}</td><td>${esc(x.done_by_name || '')}</td><td>${x.closed_until ? `${fullDate(x.closed_until)}까지 마감` : '마감 해제'}</td></tr>`).join('')
+        || '<tr><td colspan="3" class="empty">마감 이력이 없습니다.</td></tr>';
+  }
+  async function setClose(d, btn) {
+    if (d) {
+      if (d >= ymd(new Date())) return uiAlert('마감은 어제 날짜까지만 할 수 있습니다.');
+      if (d === closedUntil) return uiAlert('이미 그 날짜까지 마감되어 있습니다.');
+      const [o, f] = await Promise.all([
+        sb.from('overtime_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending').lte('work_date', d),
+        sb.from('attendance_fix_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending').lte('work_date', d),
+      ]);
+      const pend = [o.count ? `초과근무 ${o.count}건` : '', f.count ? `근태 수정 요청 ${f.count}건` : ''].filter(Boolean).join(' · ');
+      if (!await uiConfirm(`${fullDate(d)}까지 마감할까요?\n마감한 기간의 기록은 수정할 수 없습니다.${pend ? `\n처리하지 않은 신청이 있습니다: ${pend}` : ''}`)) return;
+    } else if (!await uiConfirm('마감을 해제할까요?\n모든 기간의 기록을 다시 수정할 수 있습니다.')) return;
+    btn.disabled = true;
+    const { error } = await sb.rpc('set_close', { p_date: d || null });
+    btn.disabled = false;
+    if (error) { uiAlert(error.message); return false; }
+    adminLoaded = false; // 근태 관리 화면을 다시 열 때 마감 표시를 새로 그림
+    await clOpen();
+    renderCloseBtn();
+    uiAlert(d ? `${fullDate(d)}까지 마감했습니다.` : '마감을 해제했습니다.');
+    return true;
+  }
+  $('cl-btn').addEventListener('click', (e) => { const d = $('cl-date').value; if (!d) return uiAlert('마감 날짜를 선택하세요.'); setClose(d, e.currentTarget); });
+  $('cl-clear').addEventListener('click', (e) => setClose(null, e.currentTarget));
+
+  // 홈 배너의 작은 [근태 마감] 버튼 → 마감 창 (총괄만)
+  function renderCloseBtn() {
+    $('h-close-btn').innerHTML = `🔒 근태 마감${closedUntil ? `<small>${dateLabel(closedUntil).slice(0, 5)}까지</small>` : ''}`;
+  }
+  $('h-close-btn').addEventListener('click', async () => {
+    if (!isHQ()) return;
+    await loadClosed();
+    const yest = shiftDate(ymd(new Date()), -1);
+    $('cld-now').textContent = closedUntil ? `지금: ${fullDate(closedUntil)}까지 마감` : '마감한 기간이 없습니다.';
+    $('cld-date').max = yest;
+    $('cld-date').value = closedUntil || yest;
+    $('cld-clear').hidden = !closedUntil;
+    $('close-dialog').showModal();
+  });
+  $('cld-cancel').addEventListener('click', () => $('close-dialog').close());
+  $('close-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = $('cld-date').value;
+    if (!d) return uiAlert('마감 날짜를 선택하세요.');
+    if (await setClose(d, $('cld-ok'))) $('close-dialog').close();
+  });
+  $('cld-clear').addEventListener('click', async (e) => { if (await setClose(null, e.currentTarget)) $('close-dialog').close(); });
 
   $('retired-list').addEventListener('click', (e) => {
     const tr = e.target.closest('tr[data-id]');
