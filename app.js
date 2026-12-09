@@ -2441,7 +2441,8 @@
     if (!$('p-from').value || !$('p-to').value) return;
     if (quiet !== true) { pLimit = PAGE; pOpen.clear(); } // (change 이벤트로 불리면 quiet에 이벤트 객체가 들어옴 → 새 조회로 취급)
     const seq = ++workSeq;
-    if (needPick('p')) { workAtt = []; workFx = []; workLg = []; personalRows = []; personalOt = []; dailyRows = []; dailyOt = []; dailyFix = []; dailyLogs = []; pickMsg('p'); pickMsg('d'); return; }
+    if (needPick('p')) { workAtt = []; workFx = []; workLg = []; personalRows = []; personalOt = []; dailyRows = []; dailyOt = []; dailyFix = []; dailyLogs = []; pickMsg('d'); return loadBranchSum(seq, quiet === true); }
+    bsRows = null; setSumHead(false);
     if (quiet !== true || !workLoaded) {
       $('staff-summary').innerHTML = '<tr><td colspan="8" class="empty">불러오는 중...</td></tr>';
       $('admin-records').innerHTML = '<tr><td colspan="7" class="empty">불러오는 중...</td></tr>';
@@ -2652,8 +2653,68 @@
       .sort((a, b) => a.branchLabel.localeCompare(b.branchLabel, 'ko') || a.name.localeCompare(b.name, 'ko'));
   }
 
+  // ---- 총괄이 점포 '전체'를 고르면: 점포별 요약 (서버 집계 work_summary_by_branch, 2026-12-09) ----
+  //  기록을 통째로 받지 않고 점포마다 한 줄. 줄을 누르면 그 점포의 직원별 보기로
+  let bsRows = null;
+  function setSumHead(on) {
+    const th = $('staff-summary').closest('table').querySelector('thead th:nth-child(2)');
+    if (th) th.textContent = on ? '근무 인원' : '이름';
+    $('staff-summary').closest('table').classList.toggle('bsum', on);
+  }
+  async function loadBranchSum(seq, quiet) {
+    setSumHead(true);
+    if (!quiet || !bsRows) { kpiFill('staff-summary', null); $('staff-summary').innerHTML = '<tr><td colspan="8" class="empty">불러오는 중...</td></tr>'; }
+    const { data, error } = await sb.rpc('work_summary_by_branch', { p_from: $('p-from').value, p_to: $('p-to').value });
+    if (seq !== workSeq) return;
+    if (error) { kpiFill('staff-summary', null); $('staff-summary').innerHTML = `<tr><td colspan="8" class="empty">${esc(errMsg(error))}</td></tr>`; return; }
+    const got = new Map((data || []).map((r) => [r.branch_id == null ? 'none' : String(r.branch_id), r]));
+    const zero = { n_users: 0, n_days: 0, ot_ms: 0, total_ms: 0, n_open: 0, n_edited: 0 };
+    // 사용 중인 점포는 기록이 없어도 0으로, 사용 안 함·미지정은 기록이 있을 때만
+    bsRows = branches.filter((b) => b.is_active || got.has(String(b.id)))
+      .map((b) => ({ id: String(b.id), name: b.name, ...zero, ...got.get(String(b.id)) }));
+    if (got.has('none')) bsRows.push({ id: 'none', name: '미지정', ...zero, ...got.get('none') });
+    bsRows.sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    renderBranchSum();
+  }
+  function renderBranchSum() {
+    const tbody = $('staff-summary');
+    if (!bsRows.length) { kpiFill('staff-summary', null); tbody.innerHTML = '<tr><td colspan="8" class="empty">점포가 없습니다.</td></tr>'; return; }
+    const n = (k) => bsRows.reduce((s, r) => s + Number(r[k] || 0), 0);
+    const sum = { users: n('n_users'), days: n('n_days'), ot: n('ot_ms'), total: n('total_ms'), open: n('n_open'), edited: n('n_edited') };
+    kpiFill('staff-summary', [['총 근무시간', fmtDur(sum.total), 'main'], ['점포', `${bsRows.length}곳`], ['근무 인원', `${sum.users}명`], ['근무일', `${sum.days}일`], ['초과근무(승인)', fmtDur(sum.ot)], ['미퇴근', `${sum.open}건`, sum.open ? 'warn' : '']]);
+    tbody.innerHTML = `
+      <tr class="total top rec">
+        <td>합계</td><td class="num">${sum.users}명</td>
+        <td class="num">${sum.days}일</td><td class="num">${fmtDur(sum.ot)}</td>
+        <td class="num">${fmtDur(sum.total)}</td><td></td>
+        <td class="num">${sum.open ? `${sum.open}건` : '-'}</td><td class="num">${sum.edited ? `${sum.edited}건` : '-'}</td>
+        ${mSum(`<b>합계</b><span class="ms-sub">${bsRows.length}곳 · ${sum.users}명 · ${sum.days}일</span>`,
+          `총 <b>${fmtDur(sum.total)}</b> <span class="muted">(초과 ${fmtDur(sum.ot)} 포함)</span>${sum.open ? ` · <span class="tag-open">미퇴근 ${sum.open}건</span>` : ''}`)}
+      </tr>` + bsRows.slice(0, pLimit).map((r) => {
+      const done = r.n_days - r.n_open;
+      return `
+      <tr class="rec bs-row ${r.n_days ? '' : 'zero'}" data-bsum="${r.id}">
+        <td><b>${esc(r.name)}</b> <span class="bs-go">›</span></td>
+        <td class="num">${r.n_users}명</td>
+        <td class="num">${r.n_days}일</td>
+        <td class="num">${fmtDur(r.ot_ms)}</td>
+        <td class="num"><b>${fmtDur(r.total_ms)}</b></td>
+        <td class="num">${done ? fmtDur(r.total_ms / done) : '-'}</td>
+        <td class="num">${r.n_open ? `<span class="tag-open">${r.n_open}건</span>` : '-'}</td>
+        <td class="num">${r.n_edited ? `${r.n_edited}건` : '-'}</td>
+        <td class="m-sum bs-m"><div class="ms-top"><b>${esc(r.name)}</b><span class="ms-sub">${r.n_users}명 · ${r.n_days}일</span><span class="ms-right">${r.n_open ? `<span class="tag-open">미퇴근 ${r.n_open}</span>` : ''}<span class="bs-go">›</span></span></div>
+          <div class="ms-line">총 <b>${fmtDur(r.total_ms)}</b>${r.ot_ms ? ` <span class="muted">(초과 ${fmtDur(r.ot_ms)} 포함)</span>` : ''}</div></td>
+      </tr>`;
+    }).join('') + moreRow('p', Math.min(pLimit, bsRows.length), bsRows.length, 8, '곳');
+  }
+  function openBranchSum(id) {
+    if (id !== 'none') localStorage.setItem(PICK_KEY, id);
+    $('p-branch').value = id; fillUserSelect('p');
+    loadWork();
+  }
+
   function renderStaffSummary() {
-    if (needPick('p')) return pickMsg('p');
+    if (needPick('p')) return bsRows ? renderBranchSum() : pickMsg('p');
     summaryRows = buildStaffSummary();
     const tbody = $('staff-summary');
     if (!summaryRows.length) { kpiFill('staff-summary', null); tbody.innerHTML = '<tr><td colspan="8" class="empty">해당 직원이 없습니다.</td></tr>'; return; }
@@ -2713,6 +2774,8 @@
   document.querySelectorAll('.pv-btn').forEach((b) => b.addEventListener('click', () => setWorkView(b.dataset.pv)));
   setWorkView(localStorage.getItem('workView'));
   $('staff-summary').addEventListener('click', (e) => {
+    const bs = e.target.closest('[data-bsum]');
+    if (bs) { openBranchSum(bs.dataset.bsum); return; }
     const pd = e.target.closest('[data-pdays]');
     if (pd) { const uid = pd.dataset.pdays; if (pOpen.has(uid)) pOpen.delete(uid); else pOpen.add(uid); renderStaffSummary(); return; }
     const pe = e.target.closest('[data-pedit]');

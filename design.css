@@ -1732,3 +1732,8 @@ html .kpill.k-in { background: #ffe4e0 !important; color: #191f28 !important; }
 .hhead .h-qr-sel { position: absolute; right: 28px; bottom: 20px; width: 84px; height: 84px; opacity: 0; z-index: 4; cursor: pointer; padding: 0; border: 0; }
 .hhead .h-qr-sel[hidden] { display: none; }
 @media (max-width: 900px) { .hhead .h-qr-sel { right: 18px; bottom: 16px; width: 72px; height: 72px; } }
+
+/* 근무현황 '전체' 점포별 요약 (2026-12-09): 줄을 누르면 그 점포로 */
+#staff-summary tr.bs-row { cursor: pointer; }
+#staff-summary tr.bs-row:hover td { background: #fff5f3; }
+#staff-summary .bs-go { color: #b0b8c1; font-weight: 700; margin-left: 4px; }
